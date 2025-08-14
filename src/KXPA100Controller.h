@@ -31,7 +31,6 @@ public:
   String getMode();
   String getVoltage();
   String getFaultCodes();
-
   int getBand();
   const char* getBandName(int index) const;
   const char* getAntennaCmd(int index) const;
@@ -39,16 +38,15 @@ public:
   void setBand(int idx);
  
 private:
-  String txRx(const char* cmd, bool strip);
+  String txRx(const char* cmd);
   HardwareSerial& _port;
   int _rxPin;
   int _txPin;
   uint32_t _baud;
   uint16_t _delayComm;
   bool _inverted;
-  float _lastPower;
 
-  static const char* const _removeChars[];
+  //static const char* const _removeChars[];
   static const int _removeCount;
 
   static const char* const _modeCmd[];

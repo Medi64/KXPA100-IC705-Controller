@@ -4,14 +4,6 @@
 // Statische Member initialisieren
 //-----------------------------------------------------------------------------
 
-const char* const KXPA100Controller::_removeChars[] = {
-  "^", "B", "N", "R", "T", "V", "M", "P", "F", "S", "W", "D"
-};
-
-const int KXPA100Controller::_removeCount =
-  sizeof(KXPA100Controller::_removeChars) /
-  sizeof(KXPA100Controller::_removeChars[0]);
-
 const char* const KXPA100Controller::_modeCmd[] = { "^MDB", "^MDM", "^MDA" };
 const char* const KXPA100Controller::_modeStr[] = { "Bypass", "Manual", "Automatic" };
 
@@ -61,7 +53,7 @@ void KXPA100Controller::begin() {
 }
 
 bool KXPA100Controller::checkConnection() {
-  String v = txRx("^RV;", false);
+  String v = txRx("^RV;");
   bool ok = v.startsWith("^RV");
   Serial.println(ok ? "Verbunden mit KXPA" : "Keine Verbindung zu KXPA");
   Serial.println(v);
@@ -69,32 +61,36 @@ bool KXPA100Controller::checkConnection() {
 }
 
 String KXPA100Controller::getSWR() {
-  float t = txRx("^SW;", true).toFloat() / 10.0f;
-  return String(t, 1);
+  String s = txRx("^SW;");
+  s.replace("^SW", "");
+  s.replace(";", "");
+  float swr = s.toFloat() / 10.0f;
+  return String(swr, 1);
 }
 
 String KXPA100Controller::getPower() {
-  float t = txRx("^PF;", true).toFloat() / 10.0f;
-  if (t > 0) {
-    _lastPower = t;
-    return String(_lastPower, 0);
-  }
-  return String(t, 0);
+  String p = txRx("^PF;");
+  p.replace("^PF", "");
+  p.replace(";","");
+  float pp = p.toFloat() / 10.0f;
+  return String(pp, 0);
 }
 
 String KXPA100Controller::getTemperature() {
-  float t = txRx("^TM;", true).toFloat() / 10.0f;
-  return String(t, 0);
+  String t = txRx("^TM;");
+  t.replace("^TM", "");
+  t.replace(";", "");
+  float tt = t.toFloat() / 10.0f;
+  return String (tt, 0);
 }
 
 String KXPA100Controller::getAntenna() {
-  String a = txRx("^AN;", false);
-  a.replace("^", "");
+  String a = txRx("^AN;");
   return a;
 }
 
 String KXPA100Controller::getMode() {
-  String m = txRx("^MD;", false);
+  String m = txRx("^MD;");
   for (int i = 0; i < 3; ++i) {
     if (m == _modeCmd[i]) return _modeStr[i];
   }
@@ -102,18 +98,24 @@ String KXPA100Controller::getMode() {
 }
 
 String KXPA100Controller::getVoltage() {
-  float v = txRx("^SV;", true).toFloat() / 1000.0f;
-  return String(v, 1);
+  String v = txRx("^SV;");
+  v.replace("^SV","");
+  v.replace(";","");
+  float vv = v.toFloat() / 10.0f;
+  return String (vv, 1);
 }
 
 String KXPA100Controller::getFaultCodes() {
-  String f = txRx("^FL;", false);
+  String f = txRx("^FL;");
   f.replace("^FL", "");
+  f.replace(";", "");
   return f;
 }
 
 int KXPA100Controller::getBand() {
-  String b = txRx("^BN;", true);
+  String b = txRx("^BN;");
+  b.replace("^BN", "");
+  b.replace(";", "");
   return b.toInt();
 }
 
@@ -139,6 +141,7 @@ int KXPA100Controller::getBandIndexByFrequency(uint32_t freq) {
 void KXPA100Controller::setBand(int idx) {
   if (idx < 0 || idx >= (int)_bandCount) return;
   _port.write(_bandTable[idx].bandCmd);
+  delay(_delayComm * 5); // Wait longer before sending antenna change => does not work otherwise
   _port.write(_bandTable[idx].antennaCmd);
   }
 
@@ -147,14 +150,9 @@ void KXPA100Controller::setBand(int idx) {
 // Private TX/RX
 //-----------------------------------------------------------------------------
 
-String KXPA100Controller::txRx(const char* cmd, bool strip) {
+String KXPA100Controller::txRx(const char* cmd) {
   _port.write(cmd);
   delay(_delayComm);
   String resp = _port.readStringUntil(';');
-  if (strip) {
-    for (int i = 0; i < _removeCount; ++i) {
-      resp.replace(_removeChars[i], "");
-    }
-  }
   return resp;
 }

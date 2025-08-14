@@ -13,7 +13,7 @@
 #define RX_PIN          16
 #define TX_PIN          17
 #define BAUD_RATE       38400  // Baudrate für KXPA100
-#define DELAY           5      // Delay Kommandoübertragung zu KXPA100
+#define DELAY           10      // Delay Kommandoübertragung zu KXPA100
 #define INVERTED        true   // Invertierte RX/TX-Pins für Serial2 (KXPA100 benötigt das)
 
 // Display und Timer
@@ -42,9 +42,6 @@ const char* CAT_COMMAND = "f\n";     // Frequenzabfrage
 // Debug
 const bool debug = true;
 
-// Unerwünschte Zeichen aus KXPA-Strings entfernen
-const char* remove_char[] = { "^", "B", "N", "R", "T", "V", "M", "P", "F", "S", "W", "D" };
-const int SIZE_OF_REMOVE_CHAR = sizeof(remove_char) / sizeof(remove_char[0]);
 
 // Sprite-Layout
 const int line1_Y       = 15;
@@ -157,21 +154,17 @@ void drawLeftSprite(const String& band, const String& power, const String& temp,
 // -----------------------------------------------------------------------------------------
 void drawRightSprite(const String& antenna, const String& mode, const String& faults, const String& voltage) {
   img1a.fillSprite(WHITE);
-  bool antOK = ("^" + antenna + ";") == String(kxpa.getAntennaCmd(bandCounter));
+  String ant = (kxpa.getAntennaCmd(bandCounter));
   img1a.setFont(&fonts::FreeSansBold24pt7b);
-  img1a.setTextColor(antOK ? DARKGREY : RED);
-
-  String ant = antenna;
-  ant.replace("AN1", "ANT1");
-  ant.replace("AN2", "ANT2");
+  img1a.setTextColor(DARKGREY);
+  ant.replace("^AN1;", "ANT1");
+  ant.replace("^AN2;", "ANT2");
   img1a.drawString(ant, allLineLeft_X, line1_Y);
-
   img1a.setFont(&fonts::FreeSansBold12pt7b);
   img1a.setTextColor(DARKGREY);
   img1a.drawString(mode, allLineLeft_X, line2_Y);
   img1a.drawString(faults, allLineLeft_X, line3_Y);
   img1a.drawString("Supply " + voltage + "V", allLineLeft_X, line4_Y);
-
   img1a.pushSprite(160, 30);
 }
 
@@ -198,10 +191,10 @@ void updateDisplay() {
     showStatusLine("KXPA100 Control Manual");
   }
 
-  //showStatusLine(TITLE_VERSION);
   
   if (!updatingBand) {
     bandCounter = kxpa.getBand();
+    debugPrint(String(bandCounter));
   }
 
   //String band   = (kxpa.getMode() == "Bypass") ? "---" : String(kxpa.getBandName(bandCounter));
@@ -222,7 +215,8 @@ void updateDisplay() {
 // Button- und Timer-Handling
 void handleButtonPresses() {
   if (M5.BtnA.wasPressed()) {
-    bandCounter = min(bandCounter + 1, MAX_POS);
+    if (bandCounter < MAX_POS)
+      bandCounter = bandCounter + 1;
     updatingBand = true;
     updateDisplay();
   }
@@ -234,7 +228,8 @@ void handleButtonPresses() {
     updateDisplay();
   }
   else if (M5.BtnC.wasPressed()) {
-    bandCounter = max(bandCounter - 1, MIN_POS);
+    if (bandCounter > MIN_POS)
+      bandCounter = bandCounter - 1;
     updatingBand = true;
     updateDisplay();
   }
@@ -268,8 +263,8 @@ void loop() {
       updatingBand = true;
     } 
     }
-  } else {
-    handleButtonPresses(); 
-  }
+  } else
+    handleButtonPresses();
+
   updateDisplay();
 }
