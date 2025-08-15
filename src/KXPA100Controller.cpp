@@ -63,7 +63,6 @@ bool KXPA100Controller::checkConnection() {
 String KXPA100Controller::getSWR() {
   String s = txRx("^SW;");
   s.replace("^SW", "");
-  s.replace(";", "");
   float swr = s.toFloat() / 10.0f;
   return String(swr, 1);
 }
@@ -71,7 +70,6 @@ String KXPA100Controller::getSWR() {
 String KXPA100Controller::getPower() {
   String p = txRx("^PF;");
   p.replace("^PF", "");
-  p.replace(";","");
   float pp = p.toFloat() / 10.0f;
   return String(pp, 0);
 }
@@ -100,22 +98,19 @@ String KXPA100Controller::getMode() {
 String KXPA100Controller::getVoltage() {
   String v = txRx("^SV;");
   v.replace("^SV","");
-  v.replace(";","");
-  float vv = v.toFloat() / 10.0f;
+  float vv = v.toFloat() / 1000.0f;
   return String (vv, 1);
 }
 
 String KXPA100Controller::getFaultCodes() {
   String f = txRx("^FL;");
   f.replace("^FL", "");
-  f.replace(";", "");
   return f;
 }
 
 int KXPA100Controller::getBand() {
   String b = txRx("^BN;");
   b.replace("^BN", "");
-  b.replace(";", "");
   return b.toInt();
 }
 
@@ -141,7 +136,7 @@ int KXPA100Controller::getBandIndexByFrequency(uint32_t freq) {
 void KXPA100Controller::setBand(int idx) {
   if (idx < 0 || idx >= (int)_bandCount) return;
   _port.write(_bandTable[idx].bandCmd);
-  delay(_delayComm * 5); // Wait longer before sending antenna change => does not work otherwise
+  delay(_delayComm); 
   _port.write(_bandTable[idx].antennaCmd);
   }
 
@@ -153,6 +148,6 @@ void KXPA100Controller::setBand(int idx) {
 String KXPA100Controller::txRx(const char* cmd) {
   _port.write(cmd);
   delay(_delayComm);
-  String resp = _port.readStringUntil(';');
+  String resp = _port.readStringUntil(';');   // ; wird nicht mitgelesen
   return resp;
 }

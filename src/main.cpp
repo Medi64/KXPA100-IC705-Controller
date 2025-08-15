@@ -13,7 +13,7 @@
 #define RX_PIN          16
 #define TX_PIN          17
 #define BAUD_RATE       38400  // Baudrate für KXPA100
-#define DELAY           10      // Delay Kommandoübertragung zu KXPA100
+#define DELAY           20      // Delay Kommandoübertragung zu KXPA100
 #define INVERTED        true   // Invertierte RX/TX-Pins für Serial2 (KXPA100 benötigt das)
 
 // Display und Timer
@@ -190,14 +190,11 @@ void updateDisplay() {
   } else {
     showStatusLine("KXPA100 Control Manual");
   }
-
   
   if (!updatingBand) {
     bandCounter = kxpa.getBand();
-    debugPrint(String(bandCounter));
   }
 
-  //String band   = (kxpa.getMode() == "Bypass") ? "---" : String(kxpa.getBandName(bandCounter));
   String band   = kxpa.getBandName(bandCounter);
   String power  = kxpa.getPower();
   String temp   = kxpa.getTemperature();
