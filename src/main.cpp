@@ -1,10 +1,31 @@
-// Remote control for Elecraft KXPA100 with M5 Stack Core
-// 12.08.2025, René Mederlet, HB9HGW
-// Band-Definitionen jetzt in strukturierter Tabelle
+/*
+KXPA100 Remote Control via IC-705 & M5 Stack
+--------------------------------------------
+This software enables remote control of the Elecraft KXPA100 HF amplifier via
+an ICOM IC-705 transceiver. Band switching is performed automatically by reading
+the current frequency of the IC-705 through a CAT server. Alternatively, manual
+band selection is possible using the buttons on the M5 Stack Core
+
+Architecture:
+* IC-705	            => Sends current frequency data via CAT protocol
+* CAT Server	        => e.g., wfview or SDR-Control)
+* Elecrafzt KXPA100	  => Controlled via serial interface
+* M5Stack Core      	=> Displays information and allows band switching
+
+Display Layout:
+* Status Line         => CAT server connection or manual control
+* Left Window         => Band name, power, temperature, SWR, mode, error codes and supply voltage KXPA100
+* Right Window        => Antenna, operating mode, fault codes, supply voltage
+* Bottom Menu         => 3 Buttons for Band –, OK, Band +
+
+Author: 15. 08.2025, René Mederlet, HB9HGW
+
+*/
 
 #include <M5Unified.h>
 #include "KXPA100Controller.h"
 #include "CatWifiClient.h"
+
 
 #define TITLE_VERSION   "KXPA100 Control"
 #define MIN_POS         0      // Kleinster Band-Index entspricht 160m
@@ -13,11 +34,12 @@
 #define RX_PIN          16
 #define TX_PIN          17
 #define BAUD_RATE       38400  // Baudrate für KXPA100
-#define DELAY           20      // Delay Kommandoübertragung zu KXPA100
+#define DELAY           20     // Delay Kommandoübertragung zu KXPA100
 #define INVERTED        true   // Invertierte RX/TX-Pins für Serial2 (KXPA100 benötigt das)
 
-// Display und Timer
-#define DISPLAYUPDATE   500   // ms
+// Display und PowerOff Timer
+#define DISPLAYUPDATE   500         // ms
+#define POWEROFF        30 * 1000   // PowerOff nach 30 Sekunden Inaktivität
 
 // Sprite grössen
 #define IMG0_WIDTH      320
@@ -55,7 +77,8 @@ const int values_x      = 105;
 int bandCounter         = 0;
 bool initial            = true;
 bool updatingBand;
-unsigned long timer1    = millis();
+unsigned long timer1    = millis(); // Display-Update Timer
+unsigned long timer2    = millis(); // PowerOff timer
 
 // M5-Canvas Sprites
 M5Canvas img0 = M5Canvas(&M5.Lcd);   // Status line
@@ -183,8 +206,14 @@ void updateDisplay() {
     img1a.fillSprite(WHITE);
     img1.pushSprite(0, 30);
     img1a.pushSprite(160, 30);
+    if (millis() - timer2 > POWEROFF) {
+      M5.Power.powerOff(); // Switch off power
+    }
     return;
-  } 
+  }
+  
+  timer2 = millis(); // Reset PowerOff timer
+
   if (cat.isConnected() ) {
     showStatusLine("KXPA100 Control CAT-Server");
   } else {
@@ -241,6 +270,7 @@ void loop() {
     bandCounter = kxpa.getBand();
     updateDisplay();
     initial = false;
+    //timer2 = millis(); // Initialisiere PowerOff Timer
   }
 
   M5.update();
