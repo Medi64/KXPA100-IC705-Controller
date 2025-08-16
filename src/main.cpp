@@ -1,25 +1,76 @@
 /*
+---------------------------------------------------------------------------------
 KXPA100 Remote Control via IC-705 & M5 Stack
---------------------------------------------
+---------------------------------------------------------------------------------
 This software enables remote control of the Elecraft KXPA100 HF amplifier via
 an ICOM IC-705 transceiver. Band switching is performed automatically by reading
-the current frequency of the IC-705 through a CAT server. Alternatively, manual
-band selection is possible using the buttons on the M5 Stack Core
+the current frequency of the IC-705 through a CAT server.Alternatively, manual band
+selection is possible using the three buttons on the M5Stack Core.
 
-Architecture:
-* IC-705	            => Sends current frequency data via CAT protocol
-* CAT Server	        => e.g., wfview or SDR-Control)
-* Elecrafzt KXPA100	  => Controlled via serial interface
-* M5Stack Core      	=> Displays information and allows band switching
+There are two methods to switch bands with the KXPA100:
+1.  Read the current frequency of the IC-705 from the CAT server, then determine
+    the corresponding band using the software’s reference table. 
 
-Display Layout:
-* Status Line         => CAT server connection or manual control
-* Left Window         => Band name, power, temperature, SWR, mode, error codes and supply voltage KXPA100
-* Right Window        => Antenna, operating mode, fault codes, supply voltage
-* Bottom Menu         => 3 Buttons for Band –, OK, Band +
+2.  Send the received frequency directly to the KXPA100 using the ^MT command.
+    The KXPA100 will then recall the appropriate band from its internal tuning memory.
+
+Both methods are supported, but the second method is preferred because it more
+accurately sets the ATU’s capacitor (C) and inductor (L) settings for
+the selected frequency.
+
+The Band-Table:
+
+    const KXPA100Controller::BandInfo KXPA100Controller::_bandTable[] = {
+      {1800000L,   2000000L,   "160m", "^BN00;", "^AN1;"},
+      {3500000L,   3800000L,   "80m",  "^BN01;", "^AN1;"},
+      {5351500L,   5366500L,   "60m",  "^BN02;", "^AN1;"},
+      {7000000L,   7200000L,   "40m",  "^BN03;", "^AN1;"},
+      {10100000L,  10150000L,  "30m",  "^BN04;", "^AN1;"},
+      {14000000L,  14350000L,  "20m",  "^BN05;", "^AN1;"},
+      {18068000L,  18168000L,  "17m",  "^BN06;", "^AN1;"},
+      {21000000L,  21450000L,  "15m",  "^BN07;", "^AN1;"},
+      {24890000L,  24990000L,  "12m",  "^BN08;", "^AN1;"},
+      {28000000L,  29700000L,  "10m",  "^BN09;", "^AN1;"},
+      {50000000L,  52000000L,  "6m",   "^BN10;", "^AN2;"}
+    };
+
+In fact, it would also work without the ^ANx commands, because the KXPA100
+will automatically switch to the correct antenna when the band is changed.
+However, this informaiton needs to be configured in the KXPA100 with tool
+from Elecraft. The ^ANx commands are only sent to the KXPA100 to ensure that
+the correct antenna is selected, even if the KXPA100 has not been configured
+with the Elecraft tool.
+
+Equipment:
+  * IC-705              => Sends current frequency data via CAT protocol
+  * CAT Server          => e.g., wfview or SDR-Control)
+  * Elecrafzt KXPA100   => Controlled via serial interface
+  * M5Stack Core        => Displays information and allows band switching
+
+M5Stack Display Informaion:
+  * Status Line         => CAT server connection or manual control
+  * Left Window         => Band name, power, temperature, SWR, mode, error codes
+                           and supply voltage KXPA100
+  * Right Window        => Antenna, operating mode, fault codes, supply voltage
+  * Bottom Menu         => 3 Buttons for Band –, OK, Band +
 
 Author: 15. 08.2025, René Mederlet, HB9HGW
 
+---------------------------------------------------------------------------------
+TODO:
+- If you know the frequency, it is better to band switch with the ^MT command,
+  because ^MT also sets ATU settings memorized for that frequency.
+
+- ANx information is not needed, if this is set correctly with the KXPA tool
+  from Elecraft.
+
+---------------------------------------------------------------------------------
+Version History:
+- v1.0.7: Added PowerOff after 30 seconds inactivity. Added header text to outline
+  SW arcitecture and functionality.
+- ...
+
+---------------------------------------------------------------------------------
 */
 
 #include <M5Unified.h>
