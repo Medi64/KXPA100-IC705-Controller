@@ -11,20 +11,22 @@ class CatWifiClient {
 
   //----------------------------------------------------------------------------  
   bool begin() {
-    Serial.println("Verbinde mit WLAN...");
+    //Serial.println("Verbinde mit WLAN...");
     unsigned long startTime = millis();
 
     WiFi.begin(_ssid, _password);
+    Serial.print("Verbinde mit WLAN : ");
+    
     while (WiFi.status() != WL_CONNECTED && millis() - startTime < _timeout) {
-      delay(500);
+      delay(1000);
       Serial.print(".");
     }
-
+ 
     if (WiFi.status() == WL_CONNECTED) {
       Serial.println("\nWLAN verbunden");
       Serial.print("IP: ");
       Serial.println(WiFi.localIP());
-      return connectSocket();
+      return connectSocket();             // Verbinde zum CAT-Server
     } else {
       Serial.println("\nWLAN-Verbindung fehlgeschlagen (Timeout)");
       return false;
@@ -45,9 +47,9 @@ class CatWifiClient {
   //----------------------------------------------------------------------------
   String sendCommand(const char* command) {
     if (!isConnected()) {
-      Serial.println("Socket getrennt, versuche Neuverbindung...");
+      //Serial.println("Socket getrennt, versuche Neuverbindung...");
       if (!reconnect()) {
-        Serial.println("Neuverbindung fehlgeschlagen");
+        //Serial.println("Neuverbindung fehlgeschlagen");
         return "";
       }
     }
@@ -76,7 +78,7 @@ private:
 
   bool connectSocket() {
     Serial.println("Verbinde CAT-Server...");
-    constexpr unsigned long retryInterval = 2;
+    constexpr unsigned long retryInterval = 1000;
     unsigned long startTime = millis();
 
     while (millis() - startTime < _timeout) {
@@ -88,7 +90,6 @@ private:
         delay(retryInterval);
       }
     }
-
     Serial.println("Timeout: CAT-Server konnte nicht verbunden werden");
     return false;
   }

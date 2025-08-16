@@ -57,18 +57,25 @@ M5Stack Display Informaion:
 Author: 15. 08.2025, René Mederlet, HB9HGW
 
 ---------------------------------------------------------------------------------
-TODO:
+TODO and Remarks:
 - If you know the frequency, it is better to band switch with the ^MT command,
-  because ^MT also sets ATU settings memorized for that frequency.
+  because ^MT also sets ATU settings memorized for that frequency. 
 
 - ANx information is not needed, if this is set correctly with the KXPA tool
   from Elecraft.
 
+- More save method of WiFi credentilas handling is needed. E.g. use Webserver
+  or SD card to store credentials. Store the credentials in the NVM. "Preferences.h"
+  supports this.
+
 ---------------------------------------------------------------------------------
-Version History:
-- v1.0.7: Added PowerOff after 30 seconds inactivity. Added header text to outline
-  SW arcitecture and functionality.
-- ...
+Version History
+v1.0.7
+- Added PowerOff after 30 seconds inactivity. Added header text to outline
+- SW arcitecture and functionality.
+- improved button handling to allow count-up/down when button is keeping pressed.
+- Wifi time out increased to 20 seconds. Longer retry delay for WiFi and CAT-server
+- Improved debug output text and speed (115200 baud)
 
 ---------------------------------------------------------------------------------
 */
@@ -87,6 +94,7 @@ Version History:
 #define BAUD_RATE       38400  // Baudrate für KXPA100
 #define DELAY           20     // Delay Kommandoübertragung zu KXPA100
 #define INVERTED        true   // Invertierte RX/TX-Pins für Serial2 (KXPA100 benötigt das)
+#define BAUD_DEBUG_PRINT 115200 // Baudrate für Debug-Ausgaben
 
 // Display und PowerOff Timer
 #define DISPLAYUPDATE   500         // ms
@@ -113,7 +121,7 @@ const unsigned long TIMEOUT = 10000; // 10 Sekunden
 const char* CAT_COMMAND = "f\n";     // Frequenzabfrage
 
 // Debug
-const bool debug = true;
+const bool debug = false;
 
 
 // Sprite-Layout
@@ -148,7 +156,7 @@ void setup() {
   M5.Power.begin();
   
   // Starte Comm-Ports und CAT-Client
-  Serial.begin(38400);
+  Serial.begin(BAUD_DEBUG_PRINT);
   M5.Lcd.setTextSize(2);
   M5.Lcd.setCursor(0, 0);
   M5.Lcd.println("Starte Verbindung zum CAT-Server");
@@ -290,12 +298,13 @@ void updateDisplay() {
 
 // -----------------------------------------------------------------------------------------
 // Button- und Timer-Handling
-void handleButtonPresses() {
-  if (M5.BtnA.wasPressed()) {
+void handleButtonPresses(){
+  if (M5.BtnA.wasPressed() || M5.BtnA.isPressed()) {
+    delay(300);         // Prevent to rush-up when keep pressing the button
     if (bandCounter < MAX_POS)
       bandCounter = bandCounter + 1;
     updatingBand = true;
-    updateDisplay();
+    updateDisplay();    
   }
   else if (M5.BtnB.wasPressed()) {
     if (kxpa.checkConnection() && kxpa.getMode() != "Bypass") {
@@ -304,7 +313,8 @@ void handleButtonPresses() {
     }
     updateDisplay();
   }
-  else if (M5.BtnC.wasPressed()) {
+  else if (M5.BtnC.wasPressed() || M5.BtnC.isPressed()) {
+    delay(500);         // Prevent to rush-up when keep pressing the button
     if (bandCounter > MIN_POS)
       bandCounter = bandCounter - 1;
     updatingBand = true;
@@ -321,7 +331,6 @@ void loop() {
     bandCounter = kxpa.getBand();
     updateDisplay();
     initial = false;
-    //timer2 = millis(); // Initialisiere PowerOff Timer
   }
 
   M5.update();
