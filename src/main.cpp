@@ -70,12 +70,17 @@ TODO and Remarks:
 
 ---------------------------------------------------------------------------------
 Version History
-v1.0.7
+v1.0.7.1
 - Added PowerOff after 30 seconds inactivity. Added header text to outline
-- SW arcitecture and functionality.
+  SW arcitecture and functionality.
+v1.0.8
 - improved button handling to allow count-up/down when button is keeping pressed.
 - Wifi time out increased to 20 seconds. Longer retry delay for WiFi and CAT-server
 - Improved debug output text and speed (115200 baud)
+- Check connection with "^I;" command instead of "^RV...;"
+- Manual bandpass switching in Bypass mode noe working.
+- After power-up, start with 20m band
+
 
 ---------------------------------------------------------------------------------
 */
@@ -193,6 +198,7 @@ void setup() {
   img1a.pushSprite(160, 30);
   img2.pushSprite(0, 211);
   
+  kxpa.setBand(5); // Start with 20m
 }
 
 // -----------------------------------------------------------------------------------------
@@ -307,7 +313,8 @@ void handleButtonPresses(){
     updateDisplay();    
   }
   else if (M5.BtnB.wasPressed()) {
-    if (kxpa.checkConnection() && kxpa.getMode() != "Bypass") {
+    //if (kxpa.checkConnection() && kxpa.getMode() != "Bypass") { 
+    if (kxpa.checkConnection()) {   // This allows to switch band also when KXPA100 is in Bypass mode
       kxpa.setBand(bandCounter);
       updatingBand = false;
     }
@@ -334,9 +341,8 @@ void loop() {
   }
 
   M5.update();
-
   if (cat.isConnected()) {
-    // Wenn CAT -Server verbunden ist, bestimme das Band auf Basis der Frequenz
+    // Wenn CAT -Server verbunden ist, lese Frequenz vom IC-705
     String frequenz = cat.sendCommand(CAT_COMMAND);    
     
     if (frequenz.length() > 0) {      
@@ -345,6 +351,7 @@ void loop() {
       int newBandIndex = kxpa.getBandIndexByFrequency(freq);
       
     if (newBandIndex >= MIN_POS && newBandIndex <= MAX_POS && newBandIndex != bandCounter) {
+      // Bandwechsel wenn neus Band gültig und anders als bisher
       kxpa.setBand(newBandIndex);
       bandCounter = newBandIndex;
       updatingBand = true;
@@ -352,6 +359,5 @@ void loop() {
     }
   } else
     handleButtonPresses();
-
   updateDisplay();
 }

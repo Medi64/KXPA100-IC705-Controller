@@ -53,8 +53,8 @@ void KXPA100Controller::begin() {
 }
 
 bool KXPA100Controller::checkConnection() {
-  String v = txRx("^RV;");
-  bool ok = v.startsWith("^RV");
+  String v = txRx("^I;");
+  bool ok = v ==("^IKXPA100");
   return ok;
 }
 
@@ -133,7 +133,7 @@ int KXPA100Controller::getBandIndexByFrequency(uint32_t freq) {
 
 void KXPA100Controller::setBand(int idx) {
   if (idx < 0 || idx >= (int)_bandCount) return;
-  _port.write(_bandTable[idx].bandCmd);           // _port.write() is fater than txRx(), rx is here not needed
+  _port.write(_bandTable[idx].bandCmd);           // _port.write() is faster than txRx(), rx is here not needed
   delay(_delayComm); 
   _port.write(_bandTable[idx].antennaCmd);
   }
