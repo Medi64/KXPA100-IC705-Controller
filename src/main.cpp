@@ -54,7 +54,7 @@ M5Stack Display Informaion:
   * Right Window        => Antenna, operating mode, fault codes, supply voltage
   * Bottom Menu         => 3 Buttons for Band –, OK, Band +
 
-Author: 15. 08.2025, René Mederlet, HB9HGW
+Author: 15.08.2025, René Mederlet, HB9HGW
 
 ---------------------------------------------------------------------------------
 TODO and Remarks:
@@ -70,10 +70,12 @@ TODO and Remarks:
 
 ---------------------------------------------------------------------------------
 Version History
+
 v1.0.7.1
 - Added PowerOff after 30 seconds inactivity. Added header text to outline
   SW arcitecture and functionality.
-v1.0.8
+
+  v1.0.8 
 - improved button handling to allow count-up/down when button is keeping pressed.
 - Wifi time out increased to 20 seconds. Longer retry delay for WiFi and CAT-server
 - Improved debug output text and speed (115200 baud)
@@ -81,6 +83,12 @@ v1.0.8
 - Manual bandpass switching in Bypass mode noe working.
 - After power-up, start with 20m band
 
+v.1.0.9
+- Shorten delay after button press to 300ms for both buttons A and C
+- Issue not solved:
+  Connection to CAT-server takes a long time. The fastes connection is achived when
+  CAT-server software boots while MGstack is also booting. 
+  => Improve CatWifiClient.h to reduce connection time.
 
 ---------------------------------------------------------------------------------
 */
@@ -198,7 +206,8 @@ void setup() {
   img1a.pushSprite(160, 30);
   img2.pushSprite(0, 211);
   
-  kxpa.setBand(5); // Start with 20m
+  // Start with 20m band
+  kxpa.setBand(5); 
 }
 
 // -----------------------------------------------------------------------------------------
@@ -321,7 +330,7 @@ void handleButtonPresses(){
     updateDisplay();
   }
   else if (M5.BtnC.wasPressed() || M5.BtnC.isPressed()) {
-    delay(500);         // Prevent to rush-up when keep pressing the button
+    delay(300);         // Prevent to rush-up when keep pressing the button
     if (bandCounter > MIN_POS)
       bandCounter = bandCounter - 1;
     updatingBand = true;

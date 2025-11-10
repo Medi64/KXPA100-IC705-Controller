@@ -23,7 +23,6 @@ public:
 
   void begin();
   bool checkConnection();
-
   String getSWR();
   String getPower();
   String getTemperature();
@@ -48,10 +47,8 @@ private:
 
   //static const char* const _removeChars[];
   static const int _removeCount;
-
   static const char* const _modeCmd[];
   static const char* const _modeStr[];
-
   static const BandInfo _bandTable[];
   static const size_t _bandCount;
 };
