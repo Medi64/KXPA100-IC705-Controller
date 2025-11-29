@@ -2,64 +2,55 @@
 #include <WiFi.h>
 
 class CatWifiClient {
-  //----------------------------------------------------------------------------
-  public:
+public:
   CatWifiClient(const char* ssid, const char* password,
-              const char* serverIP,  uint16_t port, uint16_t timeout)
-              : _ssid(ssid), _password(password),
-                _serverIP(serverIP), _port(port), _timeout(timeout) {}
+                const char* serverIP, uint16_t port, uint16_t timeout)
+      : _ssid(ssid), _password(password),
+        _serverIP(serverIP), _port(port), _timeout(timeout) {}
 
-  //----------------------------------------------------------------------------  
-  bool begin() {
-    //Serial.println("Verbinde mit WLAN...");
-    unsigned long startTime = millis();
+  void begin() {
+    Serial.println("Starte WLAN...");
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect(true);
+    delay(100);
 
     WiFi.begin(_ssid, _password);
-    Serial.print("Verbinde mit WLAN : ");
-    
-    while (WiFi.status() != WL_CONNECTED && millis() - startTime < _timeout) {
-      delay(1000);
-      Serial.print(".");
-    }
- 
-    if (WiFi.status() == WL_CONNECTED) {
-      Serial.println("\nWLAN verbunden");
-      Serial.print("IP: ");
-      Serial.println(WiFi.localIP());
-      return connectSocket();             // Verbinde zum CAT-Server
-    } else {
-      Serial.println("\nWLAN-Verbindung fehlgeschlagen (Timeout)");
-      return false;
-    }
+
+    // Callback-Signatur
+    WiFi.onEvent([this](arduino_event_id_t event, arduino_event_info_t info) {
+      switch (event) {
+        case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+          Serial.print("WLAN verbunden, IP: ");
+          Serial.println(WiFi.localIP());
+          connectSocket();
+          break;
+
+        case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+          Serial.println("WLAN getrennt, versuche Neuverbindung...");
+          WiFi.begin(_ssid, _password);
+          break;
+      }
+    });
   }
 
-  //----------------------------------------------------------------------------
   bool isConnected() {
-    return _socket.connected();
-    }
-
-  //----------------------------------------------------------------------------
-  bool reconnect() {
-    _socket.stop();
-    return connectSocket();
+    return WiFi.status() == WL_CONNECTED && _socket.connected();
   }
 
-  //----------------------------------------------------------------------------
   String sendCommand(const char* command) {
     if (!isConnected()) {
-      //Serial.println("Socket getrennt, versuche Neuverbindung...");
-      if (!reconnect()) {
-        //Serial.println("Neuverbindung fehlgeschlagen");
-        return "";
-      }
+      Serial.println("Nicht verbunden, versuche Neuaufbau...");
+      reconnect();
+      if (!isConnected()) return "";
     }
 
     _socket.print(command);
-    unsigned long startTime = millis();
 
+    unsigned long startTime = millis();
     while (!_socket.available() && millis() - startTime < _timeout) {
       delay(10);
     }
+
     String response;
     while (_socket.available()) {
       response += static_cast<char>(_socket.read());
@@ -67,31 +58,38 @@ class CatWifiClient {
     return response;
   }
 
-//----------------------------------------------------------------------------  
 private:
   const char* _ssid;
   const char* _password;
   const char* _serverIP;
   uint16_t _port;
-  uint16_t _timeout;  
+  uint16_t _timeout;
   WiFiClient _socket;
 
-  bool connectSocket() {
+  void reconnect() {
+    if (_socket.connected()) {
+      _socket.stop();
+      delay(50);
+    }
+    connectSocket();
+  }
+
+  void connectSocket() {
     Serial.println("Verbinde CAT-Server...");
-    constexpr unsigned long retryInterval = 1000;
+    unsigned long backoff = 500;
     unsigned long startTime = millis();
 
     while (millis() - startTime < _timeout) {
       if (_socket.connect(_serverIP, _port)) {
         Serial.println("CAT-Server verbunden");
-        return true;
+        return;
       } else {
-        Serial.println("Socket-Verbindung fehlgeschlagen, neuer Versuch...");
-        delay(retryInterval);
+        Serial.println("Socket fehlgeschlagen, neuer Versuch...");
+        _socket.stop();
+        delay(backoff);
+        backoff = min(backoff * 2, (unsigned long)5000);
       }
     }
-    Serial.println("Timeout: CAT-Server konnte nicht verbunden werden");
-    return false;
+    Serial.println("Timeout: CAT-Server nicht erreichbar");
   }
 };
-

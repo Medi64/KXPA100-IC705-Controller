@@ -2,6 +2,9 @@
 ---------------------------------------------------------------------------------
 KXPA100 Remote Control via IC-705 & M5 Stack
 ---------------------------------------------------------------------------------
+
+Author: 15.08.2025, René Mederlet, HB9HGW
+
 This software enables remote control of the Elecraft KXPA100 HF amplifier via
 an ICOM IC-705 transceiver. Band switching is performed automatically by reading
 the current frequency of the IC-705 through a CAT server.Alternatively, manual band
@@ -54,8 +57,6 @@ M5Stack Display Informaion:
   * Right Window        => Antenna, operating mode, fault codes, supply voltage
   * Bottom Menu         => 3 Buttons for Band –, OK, Band +
 
-Author: 15.08.2025, René Mederlet, HB9HGW
-
 ---------------------------------------------------------------------------------
 TODO and Remarks:
 - If you know the frequency, it is better to band switch with the ^MT command,
@@ -85,10 +86,13 @@ v1.0.7.1
 
 v.1.0.9
 - Shorten delay after button press to 300ms for both buttons A and C
-- Issue not solved:
-  Connection to CAT-server takes a long time. The fastes connection is achived when
-  CAT-server software boots while MGstack is also booting. 
-  => Improve CatWifiClient.h to reduce connection time.
+- Improve handling of CAT-server connection timeouts
+
+v1.1.0
+- Wait for KXPA100 to boot properly before sending first band command after power-up
+- Added timeout for KXPA100 connection check in setup()
+- introduced secrets.h to store WiFi credentials and other sensitive data
+- Removed initial settings in the main loop - now integrated in setup()
 
 ---------------------------------------------------------------------------------
 */
@@ -96,6 +100,7 @@ v.1.0.9
 #include <M5Unified.h>
 #include "KXPA100Controller.h"
 #include "CatWifiClient.h"
+#include "secrets.h"          // Datei mit WiFi-SSID und Passwort
 
 
 #define TITLE_VERSION   "KXPA100 Control"
@@ -123,10 +128,6 @@ v.1.0.9
 #define IMG2_WIDTH      320
 #define IMG2_HEIGHT     30
 
-// WLAN-Zugangsdaten
-const char* ssid     = "bnz-41361";
-const char* password = "mg3p-e7wh-2t8y-xtbx";
-
 // CAT-Server-Konfiguration
 const char* CAT_SERVER   = "192.168.188.33";
 const uint16_t RIGCTLD_PORT = 2020;
@@ -147,7 +148,7 @@ const int values_x      = 105;
 
 // Globale Variablen
 int bandCounter         = 0;
-bool initial            = true;
+//bool initial            = true;
 bool updatingBand;
 unsigned long timer1    = millis(); // Display-Update Timer
 unsigned long timer2    = millis(); // PowerOff timer
@@ -175,7 +176,6 @@ void setup() {
   M5.Lcd.println("Starte Verbindung zum CAT-Server");
   kxpa.begin();
   cat.begin();
-  
 
   // Sprites anlegen
   img0.setColorDepth(8);
@@ -206,8 +206,14 @@ void setup() {
   img1a.pushSprite(160, 30);
   img2.pushSprite(0, 211);
   
-  // Start with 20m band
-  kxpa.setBand(5); 
+  // Wait for KXPA to boot properly then select with 20m band
+  unsigned long startTime = millis();
+    while (!kxpa.checkConnection() && millis() - startTime < 5000) {
+      delay(10);
+    }
+    
+  kxpa.setBand(5);                // Set to 20m band
+  bandCounter = kxpa.getBand();   // Initialize bandCounter
 }
 
 // -----------------------------------------------------------------------------------------
@@ -227,7 +233,7 @@ void debugPrint(const String& t) {
 }
 
 // -----------------------------------------------------------------------------------------
-// Sprites zeichnen
+// Sprites Left zeichnen
 void drawLeftSprite(const String& band, const String& power, const String& temp, const String& swr) {
   img1.fillSprite(WHITE);
   img1.setFont(&fonts::FreeSansBold24pt7b);
@@ -249,6 +255,7 @@ void drawLeftSprite(const String& band, const String& power, const String& temp,
 }
 
 // -----------------------------------------------------------------------------------------
+// Sprites Right zeichnen
 void drawRightSprite(const String& antenna, const String& mode, const String& faults, const String& voltage) {
   img1a.fillSprite(WHITE);
   String ant = (kxpa.getAntennaCmd(bandCounter));
@@ -314,6 +321,7 @@ void updateDisplay() {
 // -----------------------------------------------------------------------------------------
 // Button- und Timer-Handling
 void handleButtonPresses(){
+
   if (M5.BtnA.wasPressed() || M5.BtnA.isPressed()) {
     delay(300);         // Prevent to rush-up when keep pressing the button
     if (bandCounter < MAX_POS)
@@ -343,12 +351,6 @@ void handleButtonPresses(){
 // -----------------------------------------------------------------------------------------
 void loop() {
   
-  if (initial) {
-    bandCounter = kxpa.getBand();
-    updateDisplay();
-    initial = false;
-  }
-
   M5.update();
   if (cat.isConnected()) {
     // Wenn CAT -Server verbunden ist, lese Frequenz vom IC-705
