@@ -58,25 +58,13 @@ M5Stack Display Informaion:
   * Bottom Menu         => 3 Buttons for Band –, OK, Band +
 
 ---------------------------------------------------------------------------------
-TODO and Remarks:
-- If you know the frequency, it is better to band switch with the ^MT command,
-  because ^MT also sets ATU settings memorized for that frequency. 
-
-- ANx information is not needed, if this is set correctly with the KXPA tool
-  from Elecraft.
-
-- More save method of WiFi credentilas handling is needed. E.g. use Webserver
-  or SD card to store credentials. Store the credentials in the NVM. "Preferences.h"
-  supports this.
-
----------------------------------------------------------------------------------
 Version History
 
 v1.0.7.1
 - Added PowerOff after 30 seconds inactivity. Added header text to outline
   SW arcitecture and functionality.
 
-  v1.0.8 
+v1.0.8 
 - improved button handling to allow count-up/down when button is keeping pressed.
 - Wifi time out increased to 20 seconds. Longer retry delay for WiFi and CAT-server
 - Improved debug output text and speed (115200 baud)
@@ -94,13 +82,18 @@ v1.1.0
 - introduced secrets.h to store WiFi credentials and other sensitive data
 - Removed initial settings in the main loop - now integrated in setup()
 
+v1.1.1
+- Introduced colors for status line and bottom menu
+- Improved comments and code layout readability
+
+
 ---------------------------------------------------------------------------------
 */
 
 #include <M5Unified.h>
 #include "KXPA100Controller.h"
 #include "CatWifiClient.h"
-#include "secrets.h"          // Datei mit WiFi-SSID und Passwort
+#include "Secrets.h"           // Datei mit WiFi-SSID und Passwort
 
 
 #define TITLE_VERSION   "KXPA100 Control"
@@ -137,7 +130,6 @@ const char* CAT_COMMAND = "f\n";     // Frequenzabfrage
 // Debug
 const bool debug = false;
 
-
 // Sprite-Layout
 const int line1_Y       = 15;
 const int line2_Y       = line1_Y + 55;
@@ -148,7 +140,6 @@ const int values_x      = 105;
 
 // Globale Variablen
 int bandCounter         = 0;
-//bool initial            = true;
 bool updatingBand;
 unsigned long timer1    = millis(); // Display-Update Timer
 unsigned long timer2    = millis(); // PowerOff timer
@@ -173,33 +164,27 @@ void setup() {
   Serial.begin(BAUD_DEBUG_PRINT);
   M5.Lcd.setTextSize(2);
   M5.Lcd.setCursor(0, 0);
-  M5.Lcd.println("Starte Verbindung zum CAT-Server");
+  M5.Lcd.println("Booting...");
   kxpa.begin();
   cat.begin();
 
-  // Sprites anlegen
+  // Status line
   img0.setColorDepth(8);
   img0.createSprite(IMG0_WIDTH, IMG0_HEIGHT);
-  img0.fillSprite(DARKGREY);
-
+  img0.fillSprite(WHITE);
+  // Left main window
   img1.setColorDepth(8);
   img1.setTextSize(1);
   img1.createSprite(IMG1_WIDTH, IMG1_HEIGHT);
   img1.fillSprite(WHITE);
-
+  // Right main window
   img1a.setColorDepth(8);
   img1a.createSprite(IMG1a_WIDTH, IMG1a_HEIGHT);
   img1a.fillSprite(WHITE);
-
+  // Bottom line
   img2.setColorDepth(8);
   img2.setFont(&fonts::FreeSans12pt7b);
   img2.createSprite(IMG2_WIDTH, IMG2_HEIGHT);
-  img2.fillSprite(DARKGREY);
-  img2.setTextColor(WHITE);
-  img2.drawString("Band -", 30, 4);
-  img2.drawString("OK", 138, 4);
-  img2.drawString("Band +", 228, 4);
-
   // Erstanzeige
   img0.pushSprite(0, 0);
   img1.pushSprite(0, 30);
@@ -208,28 +193,38 @@ void setup() {
   
   // Wait for KXPA to boot properly then select with 20m band
   unsigned long startTime = millis();
-    while (!kxpa.checkConnection() && millis() - startTime < 5000) {
-      delay(10);
-    }
-    
-  kxpa.setBand(5);                // Set to 20m band
-  bandCounter = kxpa.getBand();   // Initialize bandCounter
+  while (!kxpa.checkConnection() && millis() - startTime < 5000) {
+    delay(10);
+  }
+  // Set to 20m band
+  kxpa.setBand(5);                
+  // Initialize bandCounter
+  bandCounter = kxpa.getBand();   
 }
 
 // -----------------------------------------------------------------------------------------
 // Statuszeile
-void showStatusLine(const String& text) {
-  img0.fillSprite(DARKGREY);
+
+void showStatusLine(const String& text, int color) {
+  img0.fillSprite(color);
   img0.setFont(&fonts::FreeSans12pt7b);
   img0.setTextColor(WHITE);
-  img0.drawString(text, 3, 4);
-  img0.pushSprite(0, 0);
-}
+  
+  // Textbreite und Höhe ermitteln
+  int16_t textWidth  = img0.textWidth(text);
+  int16_t textHeight = img0.fontHeight();
 
-// -----------------------------------------------------------------------------------------
-// Debug-Ausgabe
-void debugPrint(const String& t) {
-  if (debug) Serial.println(t);
+  // Sprite-Breite und -Höhe ermitteln
+  int16_t spriteWidth  = img0.width();
+  int16_t spriteHeight = img0.height();
+
+  // Zentrierte Position berechnen
+  int16_t x = (spriteWidth  - textWidth)  / 2;
+  int16_t y = (spriteHeight - textHeight) / 2;
+
+  // Text zeichnen
+  img0.drawString(text, x, y);
+  img0.pushSprite(0, 0);
 }
 
 // -----------------------------------------------------------------------------------------
@@ -277,28 +272,43 @@ void drawRightSprite(const String& antenna, const String& mode, const String& fa
 void updateDisplay() {
   
   if (millis() - timer1 < DISPLAYUPDATE)
-    return; // to early for a display update
+    // to early for a display update, leave function  
+    return; 
   else 
     timer1 = millis();
   
   if (!kxpa.checkConnection()) {
-    showStatusLine("No KXPA100");
+    showStatusLine("No KXPA100", RED);
     img1.fillSprite(WHITE);
     img1a.fillSprite(WHITE);
+    img2.fillSprite(WHITE);
     img1.pushSprite(0, 30);
     img1a.pushSprite(160, 30);
+    img2.pushSprite(0, 211);
     if (millis() - timer2 > POWEROFF) {
-      M5.Power.powerOff(); // Switch off power
+      // Switch off power
+      M5.Power.powerOff(); 
     }
-    return;
+    // Leave UpdateDisplay() if no KXPA100 connected
+    return; 
   }
   
-  timer2 = millis(); // Reset PowerOff timer
-
+  // Reset PowerOff timer
+  timer2 = millis(); 
+  
+  // Update status line
   if (cat.isConnected() ) {
-    showStatusLine("KXPA100 Control CAT-Server");
+    showStatusLine(">> CAT Control <<", DARKGREEN);
+    img2.fillSprite(DARKGREEN);
+    img2.pushSprite(0, 211);
   } else {
-    showStatusLine("KXPA100 Control Manual");
+    showStatusLine(">> Manual Control <<", BLUE);
+      img2.fillSprite(BLUE);
+      img2.setTextColor(WHITE);
+      img2.drawString("Band -", 30, 4);
+      img2.drawString("OK", 138, 4);
+      img2.drawString("Band +", 228, 4);
+      img2.pushSprite(0, 211);
   }
   
   if (!updatingBand) {
@@ -323,22 +333,21 @@ void updateDisplay() {
 void handleButtonPresses(){
 
   if (M5.BtnA.wasPressed() || M5.BtnA.isPressed()) {
-    delay(300);         // Prevent to rush-up when keep pressing the button
+    delay(250);         
     if (bandCounter < MAX_POS)
       bandCounter = bandCounter + 1;
     updatingBand = true;
     updateDisplay();    
   }
   else if (M5.BtnB.wasPressed()) {
-    //if (kxpa.checkConnection() && kxpa.getMode() != "Bypass") { 
-    if (kxpa.checkConnection()) {   // This allows to switch band also when KXPA100 is in Bypass mode
+    if (kxpa.checkConnection()) {
       kxpa.setBand(bandCounter);
       updatingBand = false;
     }
     updateDisplay();
   }
   else if (M5.BtnC.wasPressed() || M5.BtnC.isPressed()) {
-    delay(300);         // Prevent to rush-up when keep pressing the button
+    delay(250);
     if (bandCounter > MIN_POS)
       bandCounter = bandCounter - 1;
     updatingBand = true;
@@ -369,6 +378,7 @@ void loop() {
     } 
     }
   } else
+    // Manual band selection via buttons only if not in CAT mode
     handleButtonPresses();
   updateDisplay();
 }

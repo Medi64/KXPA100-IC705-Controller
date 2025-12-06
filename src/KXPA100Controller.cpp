@@ -128,12 +128,14 @@ int KXPA100Controller::getBandIndexByFrequency(uint32_t freq) {
       return i;
     }
   }
-  return -1; // Frequency not found
+  // Frequency not found
+  return -1;
 }
 
 void KXPA100Controller::setBand(int idx) {
   if (idx < 0 || idx >= (int)_bandCount) return;
-  _port.write(_bandTable[idx].bandCmd);           // _port.write() is faster than txRx(), rx is here not needed
+  // _port.write() is faster than txRx(), rx is here not needed
+  _port.write(_bandTable[idx].bandCmd);           
   delay(_delayComm); 
   _port.write(_bandTable[idx].antennaCmd);
   }
@@ -146,6 +148,7 @@ void KXPA100Controller::setBand(int idx) {
 String KXPA100Controller::txRx(const char* cmd) {
   _port.write(cmd);
   delay(_delayComm);
-  String resp = _port.readStringUntil(';');   // ; wird nicht mitgelesen
+  // ; wird nicht mitgelesen
+  String resp = _port.readStringUntil(';');   
   return resp;
 }
