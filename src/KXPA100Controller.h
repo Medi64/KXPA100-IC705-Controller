@@ -28,6 +28,7 @@ public:
   String getTemperature();
   String getAntenna();
   String getMode();
+  String setMode(const char* mode);
   String getVoltage();
   String getFaultCodes();
   int getBand();

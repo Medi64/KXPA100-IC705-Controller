@@ -46,11 +46,11 @@ with the Elecraft tool.
 
 Equipment:
   * IC-705              => Sends current frequency data via CAT protocol
-  * CAT Server          => e.g., wfview or SDR-Control)
+  * CAT Server          => e.g., wfview or SDR-Control
   * Elecrafzt KXPA100   => Controlled via serial interface
   * M5Stack Core        => Displays information and allows band switching
 
-M5Stack Display Informaion:
+M5Stack Display Information:
   * Status Line         => CAT server connection or manual control
   * Left Window         => Band name, power, temperature, SWR, mode, error codes
                            and supply voltage KXPA100
@@ -85,6 +85,13 @@ v1.1.0
 v1.1.1
 - Introduced colors for status line and bottom menu
 - Improved comments and code layout readability
+
+v1.1.2
+- Added setMode() to Auto when starting up
+
+v1.1.3
+- Fixed minor typo in comments
+
 
 
 ---------------------------------------------------------------------------------
@@ -199,7 +206,9 @@ void setup() {
   // Set to 20m band
   kxpa.setBand(5);                
   // Initialize bandCounter
-  bandCounter = kxpa.getBand();   
+  bandCounter = kxpa.getBand();
+  // Set KXPA to Auto Mode
+  kxpa.setMode("^MDA;");    
 }
 
 // -----------------------------------------------------------------------------------------
@@ -298,11 +307,11 @@ void updateDisplay() {
   
   // Update status line
   if (cat.isConnected() ) {
-    showStatusLine(">> CAT Control <<", DARKGREEN);
+    showStatusLine(">>  CAT Control  <<", DARKGREEN);
     img2.fillSprite(DARKGREEN);
     img2.pushSprite(0, 211);
   } else {
-    showStatusLine(">> Manual Control <<", BLUE);
+    showStatusLine(">>  Manual Control  <<", BLUE);
       img2.fillSprite(BLUE);
       img2.setTextColor(WHITE);
       img2.drawString("Band -", 30, 4);

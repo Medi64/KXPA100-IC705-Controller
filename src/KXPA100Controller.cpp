@@ -54,7 +54,7 @@ void KXPA100Controller::begin() {
 
 bool KXPA100Controller::checkConnection() {
   String v = txRx("^I;");
-  bool ok = v ==("^IKXPA100");
+  bool ok = v == ("^IKXPA100");
   return ok;
 }
 
@@ -91,6 +91,11 @@ String KXPA100Controller::getMode() {
     if (m == _modeCmd[i]) return _modeStr[i];
   }
   return m;
+}
+
+String KXPA100Controller::setMode(const char* mode) {
+  String c = txRx(mode);
+  return c;
 }
 
 String KXPA100Controller::getVoltage() {
