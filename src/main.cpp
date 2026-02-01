@@ -14,9 +14,6 @@ Architecture overview:
 2. Core 0 (Backend Task): Handles WiFi (CAT) and Serial (KXPA) communication.
    Data is exchanged via Mutex-protected shared variables.
 
-Power Off Logic:
-The device turns off automatically if no valid response is received from the 
-KXPA100 for 30 seconds.
 
 ---------------------------------------------------------------------------------
 */
@@ -24,24 +21,29 @@ KXPA100 for 30 seconds.
 #include <M5Unified.h>
 #include "KXPA100Controller.h"
 #include "CatWifiClient.h"
-#include "Secrets.h"           // File containing WiFi SSID and Password
+#include "Secrets.h"
 
-#define TITLE_VERSION   "KXPA100 Control v1.2"
+#define TITLE_VERSION   "KXPA100 Control"
 #define MIN_POS         0      
 #define MAX_POS         10     
 
+// Serial Configuration
 #define RX_PIN          16
 #define TX_PIN          17
 #define BAUD_RATE       38400  
-#define DELAY           20     
+#define DELAY_COMM_MS   20     
 #define INVERTED        true   
-#define BAUD_DEBUG_PRINT 115200 
+#define BAUD_DEBUG      115200 
 
-// Display and PowerOff Timer
-#define DISPLAYUPDATE   500         // ms
-#define POWEROFF        30 * 1000   // PowerOff after 30 sec of no connection to KXPA100
+// Timing Constants
+#define DISPLAY_UPDATE_MS       500
+#define POWEROFF_TIMEOUT_MS     30000  // 30 seconds
+#define POWEROFF_WARNING_MS     25000  // Warn at 25 seconds
+#define BACKEND_POLL_MS         200    // Reduced from 50ms - saves power
+#define MUTEX_TIMEOUT_MS        50
+#define SEMAPHORE_TIMEOUT_TICKS pdMS_TO_TICKS(MUTEX_TIMEOUT_MS)
 
-// Sprite sizes
+// Sprite Dimensions
 #define IMG0_WIDTH      320
 #define IMG0_HEIGHT     30
 #define IMG1_WIDTH      160
@@ -51,19 +53,21 @@ KXPA100 for 30 seconds.
 #define IMG2_WIDTH      320
 #define IMG2_HEIGHT     30
 
-// CAT-Server-Config
-//const char* CAT_SERVER   = "192.168.188.33";
-//const uint16_t RIGCTLD_PORT = 2020;
-const unsigned long TIMEOUT = 10000; 
-const char* CAT_COMMAND = "f\n";     
+// CAT Configuration
+const unsigned long CAT_TIMEOUT_MS = 10000; 
+const char* CAT_COMMAND = "f\n";
 
-// Layout
-const int line1_Y       = 15;
-const int line2_Y       = line1_Y + 55;
-const int line3_Y       = line2_Y + 35;
-const int line4_Y       = line3_Y + 35;
-const int allLineLeft_X = 5;
-const int values_x      = 105;
+// Layout Constants
+const int LINE1_Y       = 15;
+const int LINE2_Y       = LINE1_Y + 55;
+const int LINE3_Y       = LINE2_Y + 35;
+const int LINE4_Y       = LINE3_Y + 35;
+const int LINE_LEFT_X   = 5;
+const int VALUES_X      = 105;
+
+// Button Repeat Configuration
+const unsigned long BTN_REPEAT_DELAY_INITIAL_MS = 400;
+const unsigned long BTN_REPEAT_RATE_MS = 150;
 
 // -----------------------------------------------------------------------------------------
 // SHARED DATA STRUCT (Protected by Mutex)
@@ -82,9 +86,20 @@ struct SharedData {
   bool catConnected = false;
   bool kxpaConnected = false;
   
-  // Request flag: UI sets this to true if manual band change is requested
-  bool manualChangeReq = false; 
-  int  manualTargetBand = 0;
+  // Manual band change request
+  volatile bool manualChangeReq = false; 
+  int manualTargetBand = 0;
+  
+  // Dirty flags for optimized rendering
+  bool bandDirty = true;
+  bool powerDirty = true;
+  bool tempDirty = true;
+  bool swrDirty = true;
+  bool antennaDirty = true;
+  bool modeDirty = true;
+  bool faultsDirty = true;
+  bool voltageDirty = true;
+  bool connectionDirty = true;
 };
 
 SharedData sharedState;
@@ -96,19 +111,18 @@ M5Canvas img1(&M5.Lcd);
 M5Canvas img1a(&M5.Lcd);
 M5Canvas img2(&M5.Lcd);
 
-KXPA100Controller kxpa(Serial2, RX_PIN, TX_PIN, BAUD_RATE, DELAY, INVERTED);
-CatWifiClient cat(ssid, password, CAT_SERVER, RIGCTLD_PORT, TIMEOUT);
+KXPA100Controller kxpa(Serial2, RX_PIN, TX_PIN, BAUD_RATE, DELAY_COMM_MS, INVERTED);
+CatWifiClient cat(ssid, password, CAT_SERVER, RIGCTLD_PORT, CAT_TIMEOUT_MS);
 
 // UI Local Variables
 int uiBandCounter = 0;
 bool uiUpdatingBand = false;
 unsigned long timerDisplay = 0;
-unsigned long timerLastKxpaConnection = 0; // Tracks last valid answer from KXPA
+unsigned long timerLastKxpaConnection = 0;
+bool powerOffWarningShown = false;
 
 // Button Repeat Logic
 unsigned long btnRepeatTimer = 0;
-const unsigned long btnRepeatDelayInitial = 400; // Wait before repeating
-const unsigned long btnRepeatRate = 150;         // Speed of repeat
 
 // -----------------------------------------------------------------------------------------
 // PROTOTYPES
@@ -117,6 +131,8 @@ void backendTask(void * pvParameters);
 void drawLeftSprite(const String& band, const String& power, const String& temp, const String& swr, bool catConn);
 void drawRightSprite(const String& antRaw, const String& mode, const String& faults, const String& voltage);
 void showStatusLine(const String& text, int color);
+void showPowerOffWarning();
+bool checkStringChanged(const String& newVal, const String& oldVal);
 
 // -----------------------------------------------------------------------------------------
 // SETUP
@@ -126,23 +142,39 @@ void setup() {
   M5.begin(cfg);
   M5.Power.begin();
   
-  Serial.begin(BAUD_DEBUG_PRINT);
+  Serial.begin(BAUD_DEBUG);
   M5.Lcd.setTextSize(2);
   M5.Lcd.setCursor(0, 0);
   M5.Lcd.println("Booting...");
 
   // Create Mutex for thread safety
   dataMutex = xSemaphoreCreateMutex();
+  if (dataMutex == NULL) {
+    Serial.println("FATAL: Failed to create mutex");
+    while(1) delay(1000); // Halt
+  }
 
   // Initialize Hardware
   kxpa.begin();
   cat.begin();
 
   // Initialize Sprites
-  img0.setColorDepth(8); img0.createSprite(IMG0_WIDTH, IMG0_HEIGHT); img0.fillSprite(WHITE);
-  img1.setColorDepth(8); img1.setTextSize(1); img1.createSprite(IMG1_WIDTH, IMG1_HEIGHT); img1.fillSprite(WHITE);
-  img1a.setColorDepth(8); img1a.createSprite(IMG1a_WIDTH, IMG1a_HEIGHT); img1a.fillSprite(WHITE);
-  img2.setColorDepth(8); img2.setFont(&fonts::FreeSans12pt7b); img2.createSprite(IMG2_WIDTH, IMG2_HEIGHT);
+  img0.setColorDepth(8); 
+  img0.createSprite(IMG0_WIDTH, IMG0_HEIGHT); 
+  img0.fillSprite(WHITE);
+  
+  img1.setColorDepth(8); 
+  img1.setTextSize(1); 
+  img1.createSprite(IMG1_WIDTH, IMG1_HEIGHT); 
+  img1.fillSprite(WHITE);
+  
+  img1a.setColorDepth(8); 
+  img1a.createSprite(IMG1a_WIDTH, IMG1a_HEIGHT); 
+  img1a.fillSprite(WHITE);
+  
+  img2.setColorDepth(8); 
+  img2.setFont(&fonts::FreeSans12pt7b); 
+  img2.createSprite(IMG2_WIDTH, IMG2_HEIGHT);
   
   // Initial Push
   img0.pushSprite(0, 0);
@@ -150,16 +182,24 @@ void setup() {
   img1a.pushSprite(160, 30);
   img2.pushSprite(0, 211);
   
-  // Initial wait for KXPA (Blocking briefly in setup is ok)
+  // Initial wait for KXPA (with timeout)
+  Serial.println("Waiting for KXPA100...");
   unsigned long startWait = millis();
-  while (!kxpa.checkConnection() && millis() - startWait < 5000) { delay(10); }
+  while (!kxpa.checkConnection() && millis() - startWait < 5000) { 
+    delay(100); 
+  }
   
-  // Initial Settings
-  kxpa.setBand(5);
-  kxpa.setMode("^MDA;");
+  if (kxpa.checkConnection()) {
+    Serial.println("KXPA100 connected");
+    // Initial Settings
+    kxpa.setBand(5);  // Start at 20m
+    kxpa.setMode("^MDA;");  // Automatic mode
+  } else {
+    Serial.println("KXPA100 not detected - will retry");
+  }
   
   // Start Backend Task on Core 0
-  xTaskCreatePinnedToCore(
+  BaseType_t taskCreated = xTaskCreatePinnedToCore(
     backendTask,   // Function
     "BackendTask", // Name
     8192,          // Stack size
@@ -168,10 +208,13 @@ void setup() {
     NULL,          // Handle
     0              // Core ID (0)
   );
+  
+  if (taskCreated != pdPASS) {
+    Serial.println("FATAL: Failed to create backend task");
+    while(1) delay(1000); // Halt
+  }
 
   timerDisplay = millis();
-  
-  // Give grace period at startup (treat as connected)
   timerLastKxpaConnection = millis();
 }
 
@@ -181,30 +224,50 @@ void setup() {
 // -----------------------------------------------------------------------------------------
 void backendTask(void * pvParameters) {
   int currentBandIdx = 0;
+  unsigned long lastPoll = 0;
 
   while (true) {
+    unsigned long now = millis();
+    
+    // Update CAT client state machine (non-blocking)
+    cat.update();
+    
+    // Poll at reduced rate to save power
+    if (now - lastPoll < BACKEND_POLL_MS) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+    lastPoll = now;
+    
     // 1. Handle Manual Band Change Request from UI
     bool manualReq = false;
     int target = 0;
     
-    // Quick lock to check request
-    if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(50))) {
+    if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
       if (sharedState.manualChangeReq) {
         manualReq = true;
         target = sharedState.manualTargetBand;
-        sharedState.manualChangeReq = false; // Reset flag
+        sharedState.manualChangeReq = false;
       }
       xSemaphoreGive(dataMutex);
     }
 
-    // Local vars for this iteration
-    String p_bandName = "", p_power = "", p_temp = "", p_swr = "";
-    String p_ant = "", p_mode = "", p_fault = "", p_volt = "";
+    // Local vars for this iteration - pre-reserve to avoid fragmentation
+    String p_bandName, p_power, p_temp, p_swr;
+    String p_ant, p_mode, p_fault, p_volt;
+    p_bandName.reserve(8);
+    p_power.reserve(8);
+    p_temp.reserve(8);
+    p_swr.reserve(8);
+    p_ant.reserve(16);
+    p_mode.reserve(16);
+    p_fault.reserve(16);
+    p_volt.reserve(8);
+    
     bool justSwitched = false;
 
     if (manualReq) {
       kxpa.setBand(target);
-      // OPTIMIZATION: Assume success immediately to avoid reading potentially stale HW state
       currentBandIdx = target;
       p_bandName = kxpa.getBandName(target);
       justSwitched = true; 
@@ -214,21 +277,22 @@ void backendTask(void * pvParameters) {
     bool kxpaOk = kxpa.checkConnection();
     
     if (kxpaOk) {
-      // Only read band from hardware if we didn't just write to it.
-      // Reading immediately after writing often returns the OLD band.
       if (!justSwitched) {
-        currentBandIdx = kxpa.getBand();
-        p_bandName = kxpa.getBandName(currentBandIdx);
+        int newBand = kxpa.getBand();
+        if (newBand >= 0) {  // Check for error
+          currentBandIdx = newBand;
+          p_bandName = kxpa.getBandName(currentBandIdx);
+        }
       }
       
       // Read other values
-      p_power    = kxpa.getPower();
-      p_temp     = kxpa.getTemperature();
-      p_swr      = kxpa.getSWR();
-      p_ant      = kxpa.getAntenna();
-      p_mode     = kxpa.getMode();
-      p_fault    = kxpa.getFaultCodes();
-      p_volt     = kxpa.getVoltage();
+      p_power = kxpa.getPower();
+      p_temp  = kxpa.getTemperature();
+      p_swr   = kxpa.getSWR();
+      p_ant   = kxpa.getAntenna();
+      p_mode  = kxpa.getMode();
+      p_fault = kxpa.getFaultCodes();
+      p_volt  = kxpa.getVoltage();
     }
 
     // 3. Handle CAT Control (only if not doing manual override)
@@ -239,39 +303,69 @@ void backendTask(void * pvParameters) {
         long freq = freqStr.toInt();
         int newIdx = kxpa.getBandIndexByFrequency(freq);
         
-        // If valid band and different from current, switch
         if (newIdx >= MIN_POS && newIdx <= MAX_POS && newIdx != currentBandIdx) {
           kxpa.setBand(newIdx);
-          currentBandIdx = newIdx; // Update local view
+          currentBandIdx = newIdx;
           p_bandName = kxpa.getBandName(currentBandIdx);
         }
       }
     }
 
-    // 4. Update Shared State
-    if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(100))) {
+    // 4. Update Shared State with Dirty Flags
+    if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
+      bool connChanged = (sharedState.kxpaConnected != kxpaOk) || 
+                        (sharedState.catConnected != catOk);
+      
       sharedState.kxpaConnected = kxpaOk;
       sharedState.catConnected = catOk;
       
-      // PROTECTION: If UI has queued a NEW request while we were polling (race condition),
-      // do NOT overwrite the band info with our potentially stale data.
+      // Only update if not racing with a new manual request
       if (!sharedState.manualChangeReq) {
-        sharedState.bandIndex = currentBandIdx;
-        sharedState.bandName = p_bandName;
+        if (sharedState.bandIndex != currentBandIdx || sharedState.bandName != p_bandName) {
+          sharedState.bandIndex = currentBandIdx;
+          sharedState.bandName = p_bandName;
+          sharedState.bandDirty = true;
+        }
       }
 
-      sharedState.power = p_power;
-      sharedState.temp = p_temp;
-      sharedState.swr = p_swr;
-      sharedState.antenna = p_ant;
-      sharedState.mode = p_mode;
-      sharedState.faults = p_fault;
-      sharedState.voltage = p_volt;
+      // Set dirty flags for changed values
+      if (sharedState.power != p_power) {
+        sharedState.power = p_power;
+        sharedState.powerDirty = true;
+      }
+      if (sharedState.temp != p_temp) {
+        sharedState.temp = p_temp;
+        sharedState.tempDirty = true;
+      }
+      if (sharedState.swr != p_swr) {
+        sharedState.swr = p_swr;
+        sharedState.swrDirty = true;
+      }
+      if (sharedState.antenna != p_ant) {
+        sharedState.antenna = p_ant;
+        sharedState.antennaDirty = true;
+      }
+      if (sharedState.mode != p_mode) {
+        sharedState.mode = p_mode;
+        sharedState.modeDirty = true;
+      }
+      if (sharedState.faults != p_fault) {
+        sharedState.faults = p_fault;
+        sharedState.faultsDirty = true;
+      }
+      if (sharedState.voltage != p_volt) {
+        sharedState.voltage = p_volt;
+        sharedState.voltageDirty = true;
+      }
+      
+      if (connChanged) {
+        sharedState.connectionDirty = true;
+      }
+      
       xSemaphoreGive(dataMutex);
     }
 
-    // Yield to avoid Watchdog triggers
-    vTaskDelay(pdMS_TO_TICKS(50));
+    vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
 
@@ -287,9 +381,10 @@ void loop() {
   bool s_catConn = false;
   int s_bandIdx = 0;
   String s_bandName, s_pwr, s_temp, s_swr, s_ant, s_mode, s_fault, s_volt;
+  bool anyDirty = false;
 
   // Read Shared Data safely
-  if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(50))) {
+  if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
     s_kxpaConn = sharedState.kxpaConnected;
     s_catConn = sharedState.catConnected;
     s_bandIdx = sharedState.bandIndex;
@@ -301,21 +396,49 @@ void loop() {
     s_mode = sharedState.mode;
     s_fault = sharedState.faults;
     s_volt = sharedState.voltage;
+    
+    // Check if anything is dirty
+    anyDirty = sharedState.bandDirty || sharedState.powerDirty || 
+               sharedState.tempDirty || sharedState.swrDirty ||
+               sharedState.antennaDirty || sharedState.modeDirty ||
+               sharedState.faultsDirty || sharedState.voltageDirty ||
+               sharedState.connectionDirty;
+    
     xSemaphoreGive(dataMutex);
   }
 
-  // --- POWER OFF LOGIC ---
+  // --- POWER OFF LOGIC with Warning ---
   if (s_kxpaConn) {
     timerLastKxpaConnection = millis();
+    powerOffWarningShown = false;
   }
 
-  if (millis() - timerLastKxpaConnection > POWEROFF) {
-    Serial.println("KXPA timeout: Powering off.");
-    M5.Power.powerOff();
+  unsigned long disconnectTime = millis() - timerLastKxpaConnection;
+  
+  // Show warning at 25 seconds
+  if (disconnectTime > POWEROFF_WARNING_MS && !powerOffWarningShown) {
+    showPowerOffWarning();
+    powerOffWarningShown = true;
+  }
+  
+  // Power off at 30 seconds (unless button pressed to abort)
+  if (disconnectTime > POWEROFF_TIMEOUT_MS) {
+    M5.update();
+    if (M5.BtnA.isPressed() || M5.BtnB.isPressed() || M5.BtnC.isPressed()) {
+      Serial.println("Power-off aborted by user");
+      timerLastKxpaConnection = millis(); // Reset timer
+      powerOffWarningShown = false;
+    } else {
+      Serial.println("KXPA timeout: Powering off.");
+      M5.Lcd.fillScreen(BLACK);
+      M5.Lcd.setTextColor(RED);
+      M5.Lcd.drawString("Powering Off...", 80, 100);
+      delay(1000);
+      M5.Power.powerOff();
+    }
   }
 
   // --- Sync & UI Logic ---
-  // Sync UI counter if not currently editing
   if (!uiUpdatingBand) {
     uiBandCounter = s_bandIdx;
   }
@@ -323,51 +446,48 @@ void loop() {
   // --- Button Handling (Non-Blocking) ---
   bool manualAction = false;
 
-  if (!s_catConn) { // Only allow buttons if CAT is disconnected
-    
+  if (!s_catConn) {
     // Check Btn A (Up)
     if (M5.BtnA.wasPressed()) {
        if (uiBandCounter < MAX_POS) uiBandCounter++;
-       btnRepeatTimer = millis() + btnRepeatDelayInitial;
+       btnRepeatTimer = millis() + BTN_REPEAT_DELAY_INITIAL_MS;
        manualAction = true;
     } else if (M5.BtnA.isPressed() && millis() > btnRepeatTimer) {
        if (uiBandCounter < MAX_POS) uiBandCounter++;
-       btnRepeatTimer = millis() + btnRepeatRate;
+       btnRepeatTimer = millis() + BTN_REPEAT_RATE_MS;
        manualAction = true;
     }
 
     // Check Btn C (Down)
     if (M5.BtnC.wasPressed()) {
        if (uiBandCounter > MIN_POS) uiBandCounter--;
-       btnRepeatTimer = millis() + btnRepeatDelayInitial;
+       btnRepeatTimer = millis() + BTN_REPEAT_DELAY_INITIAL_MS;
        manualAction = true;
     } else if (M5.BtnC.isPressed() && millis() > btnRepeatTimer) {
        if (uiBandCounter > MIN_POS) uiBandCounter--;
-       btnRepeatTimer = millis() + btnRepeatRate;
+       btnRepeatTimer = millis() + BTN_REPEAT_RATE_MS;
        manualAction = true;
     }
     
     // Check Btn B (OK/Set)
     if (M5.BtnB.wasPressed()) {
-      // Send request to backend
-      if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(50))) {
+      if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
         sharedState.manualTargetBand = uiBandCounter;
         sharedState.manualChangeReq = true;
         
-        // OPTIMISTIC UPDATE: Update Shared Data immediately to new value.
-        // This ensures other threads/loops see the new state instantly.
+        // Optimistic update
         sharedState.bandIndex = uiBandCounter;
         sharedState.bandName = kxpa.getBandName(uiBandCounter);
+        sharedState.bandDirty = true;
         
         xSemaphoreGive(dataMutex);
       }
       
-      // Update LOCAL variables immediately to prevent "Old Value" flicker in this frame
       s_bandIdx = uiBandCounter;
       s_bandName = kxpa.getBandName(uiBandCounter);
       
       uiUpdatingBand = false;
-      timerDisplay = 0; // Force redraw
+      timerDisplay = 0;
     }
   }
 
@@ -376,8 +496,10 @@ void loop() {
     timerDisplay = 0; 
   }
 
-  // --- Display Update Logic ---
-  if (millis() - timerDisplay > DISPLAYUPDATE || timerDisplay == 0) {
+  // --- Display Update Logic (with Dirty Flags) ---
+  bool forceUpdate = (millis() - timerDisplay > DISPLAY_UPDATE_MS) || (timerDisplay == 0);
+  
+  if (forceUpdate || anyDirty) {
     timerDisplay = millis();
 
     if (!s_kxpaConn) {
@@ -385,35 +507,67 @@ void loop() {
       img1.fillSprite(WHITE); img1.pushSprite(0, 30);
       img1a.fillSprite(WHITE); img1a.pushSprite(160, 30);
       img2.fillSprite(WHITE); img2.pushSprite(0, 211);
+      
+      // Clear dirty flags
+      if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
+        sharedState.connectionDirty = false;
+        xSemaphoreGive(dataMutex);
+      }
       return;
     }
 
-    // Top Status Line & Bottom Menu
-    if (s_catConn) {
-      showStatusLine(">>  CAT Control  <<", DARKGREEN);
-      img2.fillSprite(DARKGREEN);
-    } else {
-      showStatusLine(">>  Manual Control  <<", BLUE);
-      img2.fillSprite(BLUE);
-      img2.setTextColor(WHITE);
-      img2.drawString("Band -", 30, 4);
-      img2.drawString("OK", 138, 4);
-      img2.drawString("Band +", 228, 4);
+    // Top Status Line & Bottom Menu (only if connection state changed)
+    if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
+      if (sharedState.connectionDirty || forceUpdate) {
+        if (s_catConn) {
+          showStatusLine(">>  CAT Control  <<", DARKGREEN);
+          img2.fillSprite(DARKGREEN);
+        } else {
+          showStatusLine(">>  Manual Control  <<", BLUE);
+          img2.fillSprite(BLUE);
+          img2.setTextColor(WHITE);
+          img2.drawString("Band -", 30, 4);
+          img2.drawString("OK", 138, 4);
+          img2.drawString("Band +", 228, 4);
+        }
+        img2.pushSprite(0, 211);
+        sharedState.connectionDirty = false;
+      }
+      xSemaphoreGive(dataMutex);
     }
-    img2.pushSprite(0, 211);
 
-    // If we are scrolling bands manually, show the UI selection (RED), 
-    // otherwise show actual data (s_bandName) which we optimistically updated above.
     String dispBandName = uiUpdatingBand ? kxpa.getBandName(uiBandCounter) : s_bandName;
     
     drawLeftSprite(dispBandName, s_pwr, s_temp, s_swr, s_catConn);
     drawRightSprite(s_ant, s_mode, s_fault, s_volt);
+    
+    // Clear all dirty flags
+    if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
+      sharedState.bandDirty = false;
+      sharedState.powerDirty = false;
+      sharedState.tempDirty = false;
+      sharedState.swrDirty = false;
+      sharedState.antennaDirty = false;
+      sharedState.modeDirty = false;
+      sharedState.faultsDirty = false;
+      sharedState.voltageDirty = false;
+      xSemaphoreGive(dataMutex);
+    }
   }
 }
 
 // -----------------------------------------------------------------------------------------
-// HELPER FUNCTIONS (Drawing)
+// HELPER FUNCTIONS
 // -----------------------------------------------------------------------------------------
+
+void showPowerOffWarning() {
+  M5.Lcd.fillRect(0, 80, 320, 80, RED);
+  M5.Lcd.setTextColor(WHITE);
+  M5.Lcd.setTextSize(2);
+  M5.Lcd.drawString("KXPA DISCONNECTED", 20, 90);
+  M5.Lcd.drawString("Press any button", 30, 120);
+  M5.Lcd.drawString("to abort shutdown", 25, 140);
+}
 
 void showStatusLine(const String& text, int color) {
   img0.fillSprite(color);
@@ -433,22 +587,21 @@ void drawLeftSprite(const String& band, const String& power, const String& temp,
   img1.fillSprite(WHITE);
   img1.setFont(&fonts::FreeSansBold24pt7b);
   
-  // Highlight RED if we are manually selecting a band
   if (!catConn)
     img1.setTextColor(uiUpdatingBand ? RED : DARKGREY);
   else
     img1.setTextColor(DARKGREY);
     
-  img1.drawString(band, allLineLeft_X, line1_Y);
+  img1.drawString(band, LINE_LEFT_X, LINE1_Y);
   
   img1.setFont(&fonts::FreeSansBold12pt7b);
   img1.setTextColor(DARKGREY);
-  img1.drawString("Power", allLineLeft_X, line2_Y);
-  img1.drawString(power, values_x, line2_Y);
-  img1.drawString("Temp.", allLineLeft_X, line3_Y);
-  img1.drawString(temp, values_x, line3_Y);
-  img1.drawString("SWR", allLineLeft_X, line4_Y);
-  img1.drawString(swr, values_x, line4_Y);
+  img1.drawString("Power", LINE_LEFT_X, LINE2_Y);
+  img1.drawString(power, VALUES_X, LINE2_Y);
+  img1.drawString("Temp.", LINE_LEFT_X, LINE3_Y);
+  img1.drawString(temp, VALUES_X, LINE3_Y);
+  img1.drawString("SWR", LINE_LEFT_X, LINE4_Y);
+  img1.drawString(swr, VALUES_X, LINE4_Y);
 
   img1.pushSprite(0, 30);
 }
@@ -459,19 +612,18 @@ void drawRightSprite(const String& antRaw, const String& mode, const String& fau
   String ant = antRaw;
   ant.replace("^AN1;", "ANT1");
   ant.replace("^AN2;", "ANT2");
-  ant.replace("^AN1", "ANT1"); // Safety catch
+  ant.replace("^AN1", "ANT1");
   ant.replace("^AN2", "ANT2");
 
   img1a.setFont(&fonts::FreeSansBold24pt7b);
   img1a.setTextColor(DARKGREY);
-  img1a.drawString(ant, allLineLeft_X, line1_Y);
+  img1a.drawString(ant, LINE_LEFT_X, LINE1_Y);
   
   img1a.setFont(&fonts::FreeSansBold12pt7b);
   img1a.setTextColor(DARKGREY);
-  img1a.drawString(mode, allLineLeft_X, line2_Y);
-  img1a.drawString(faults, allLineLeft_X, line3_Y);
-  img1a.drawString("Supply " + voltage + "V", allLineLeft_X, line4_Y);
+  img1a.drawString(mode, LINE_LEFT_X, LINE2_Y);
+  img1a.drawString(faults, LINE_LEFT_X, LINE3_Y);
+  img1a.drawString("Supply " + voltage + "V", LINE_LEFT_X, LINE4_Y);
   
   img1a.pushSprite(160, 30);
 }
-
