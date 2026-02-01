@@ -1,5 +1,3 @@
-https://github.com/Medi64/KXPA100-IC705-Interface-Controller/blob/main/IMG_1228.jpg
-
 # KXPA100 Remote Control - Software Architecture
 
 ## Table of Contents
