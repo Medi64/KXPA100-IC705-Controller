@@ -1,7 +1,7 @@
 #include "KXPA100Controller.h"
 
 //-----------------------------------------------------------------------------
-// Statische Member initialisieren
+// Initialize Static Members
 //-----------------------------------------------------------------------------
 
 const char* const KXPA100Controller::_modeCmd[] = { "^MDB", "^MDM", "^MDA" };
@@ -26,7 +26,7 @@ const size_t KXPA100Controller::_bandCount =
   sizeof(KXPA100Controller::_bandTable[0]);
 
 //-----------------------------------------------------------------------------
-// Konstruktor
+// Constructor
 //-----------------------------------------------------------------------------
 
 KXPA100Controller::KXPA100Controller(HardwareSerial& port,
@@ -44,11 +44,11 @@ KXPA100Controller::KXPA100Controller(HardwareSerial& port,
 { }
 
 //-----------------------------------------------------------------------------
-// Öffentliche Methoden
+// Public Methods
 //-----------------------------------------------------------------------------
 
 void KXPA100Controller::begin() {
-  // Serial2 mit inversen RX/TX gesamt initialisieren
+  // Initialize Serial2 with total inverted RX/TX if required
   _port.begin(_baud, SERIAL_8N1, _rxPin, _txPin, _inverted);
 }
 
@@ -143,8 +143,7 @@ void KXPA100Controller::setBand(int idx) {
   _port.write(_bandTable[idx].bandCmd);           
   delay(_delayComm); 
   _port.write(_bandTable[idx].antennaCmd);
-  }
-
+}
 
 //-----------------------------------------------------------------------------
 // Private TX/RX
@@ -153,7 +152,7 @@ void KXPA100Controller::setBand(int idx) {
 String KXPA100Controller::txRx(const char* cmd) {
   _port.write(cmd);
   delay(_delayComm);
-  // ; wird nicht mitgelesen
+  // ; is not read into the string
   String resp = _port.readStringUntil(';');   
   return resp;
 }

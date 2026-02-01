@@ -1,4 +1,3 @@
-
 #ifndef KXPA100CONTROLLER_H
 #define KXPA100CONTROLLER_H
 
@@ -46,8 +45,6 @@ private:
   uint16_t _delayComm;
   bool _inverted;
 
-  //static const char* const _removeChars[];
-  static const int _removeCount;
   static const char* const _modeCmd[];
   static const char* const _modeStr[];
   static const BandInfo _bandTable[];
