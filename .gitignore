@@ -1,1 +1,9 @@
 Secrets.h
+*.bin
+*.hex
+*.elf
+build/
+.pio/
+.vscode/
+.pio/
+.vscode/
