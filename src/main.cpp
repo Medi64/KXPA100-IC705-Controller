@@ -21,7 +21,7 @@ Architecture overview:
 #include <M5Unified.h>
 #include "KXPA100Controller.h"
 #include "CatWifiClient.h"
-#include "Secrets.h"
+#include "secrets.h"
 
 #define TITLE_VERSION   "KXPA100 Control"
 #define MIN_POS         0      
