@@ -1,19 +1,33 @@
 /*
 ---------------------------------------------------------------------------------
-KXPA100 Remote Control via IC-705 & M5 Stack (Multicore Version)
+KXPA100 Remote Control via IC-705 & M5 Stack
 ---------------------------------------------------------------------------------
 
 Author: 15.08.2025, René Mederlet, HB9HGW
 
-Description:
-This software enables remote control of the Elecraft KXPA100 HF amplifier via
-an ICOM IC-705 transceiver.
+This firmware provides a compact remote control interface for the Elecraft
+KXPA100 amplifier using an M5 Stack device. It combines local button controls
+with wireless CAT integration for the IC-705 transceiver, monitors amplifier
+status, updates the display, supports manual and CAT-driven band selection,
+and safely powers off the device when the amplifier connection is lost.
+
+Products involved:
+- ICOM IC-705
+- Elecraft KXPA100
+- M5 Stack
 
 Architecture overview:
-1. Core 1 (UI Task): Handles Button inputs and Display updates. High responsiveness.
-2. Core 0 (Backend Task): Handles WiFi (CAT) and Serial (KXPA) communication.
-   Data is exchanged via Mutex-protected shared variables.
 
+1. Core 1 (UI Task): Handles button inputs, updates the display, and keeps the user
+   interface responsive even when backend communication is busy. It also performs
+   local band selection logic and visual feedback for connection status.
+
+2. Core 0 (Backend Task): Manages WiFi and CAT communication with the IC-705,
+   polls the KXPA100 amplifier for status, and applies band changes requested by
+   the UI or CAT control. Shared state is synchronized with Core 1 using a mutex
+   to prevent concurrent access issues.
+
+More information is available in the README.md file.
 
 ---------------------------------------------------------------------------------
 */
