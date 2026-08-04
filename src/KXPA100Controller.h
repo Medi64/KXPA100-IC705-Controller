@@ -22,17 +22,16 @@ public:
 
   void begin();
   bool checkConnection();
-  bool getSWR(char* out, size_t len);
-  bool getPower(char* out, size_t len);
-  bool getTemperature(char* out, size_t len);
-  bool getAntenna(char* out, size_t len);
-  bool getMode(char* out, size_t len);
+  String getSWR();
+  String getPower();
+  String getTemperature();
+  String getAntenna();
+  String getMode();
   String setMode(const char* mode);
-  bool getVoltage(char* out, size_t len);
-  bool getFaultCodes(char* out, size_t len);
+  String getVoltage();
+  String getFaultCodes();
   int getBand();
   const char* getBandName(int index) const;
-  const char* getAntennaCmd(int index) const;
   int getBandIndexByFrequency(uint32_t freq);
   void setBand(int idx);
  

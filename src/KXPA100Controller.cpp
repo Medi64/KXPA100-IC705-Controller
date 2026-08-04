@@ -121,109 +121,82 @@ static bool parseFloat(const String& value, float& out) {
   return true;
 }
 
-static bool copyStringToBuffer(char* dest, size_t len, const char* src) {
-  if (src == nullptr) {
-    src = "";
-  }
-  if (len == 0) {
-    return false;
-  }
-  if (strcmp(dest, src) == 0) {
-    return false;
-  }
-  strncpy(dest, src, len);
-  dest[len - 1] = '\0';
-  return true;
-}
-
-bool KXPA100Controller::getSWR(char* out, size_t len) {
+String KXPA100Controller::getSWR() {
   String s = normalizeResponse(txRx("^SW;"));
-  if (s.length() == 0) {
-    return copyStringToBuffer(out, len, "0.0");
-  }
+  if (s.length() == 0) return "0.0";
   if (!stripPrefix(s, "^SW")) {
     Serial.print("Invalid SWR response prefix: ");
     Serial.println(s);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
   float swr;
   if (!parseFloat(s, swr)) {
     Serial.print("Unable to parse SWR value: ");
     Serial.println(s);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
   swr /= 10.0f;
   if (swr < 1.0f || swr > 99.9f) {
     Serial.print("Invalid SWR value received: ");
     Serial.println(swr);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
-  char formatted[16];
-  snprintf(formatted, sizeof(formatted), "%.1f", swr);
-  return copyStringToBuffer(out, len, formatted);
+  return String(swr, 1);
 }
 
-bool KXPA100Controller::getPower(char* out, size_t len) {
+String KXPA100Controller::getPower() {
   String p = normalizeResponse(txRx("^PF;"));
-  if (p.length() == 0) {
-    return copyStringToBuffer(out, len, "0");
-  }
+  if (p.length() == 0) return "0";
   if (!stripPrefix(p, "^PF")) {
     Serial.print("Invalid power response prefix: ");
     Serial.println(p);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
   float pp;
   if (!parseFloat(p, pp)) {
     Serial.print("Unable to parse power value: ");
     Serial.println(p);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
   pp /= 10.0f;
   if (pp < 0.0f || pp > 150.0f) {
     Serial.print("Invalid power value received: ");
     Serial.println(pp);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
-  char formatted[16];
-  snprintf(formatted, sizeof(formatted), "%.0f", pp);
-  return copyStringToBuffer(out, len, formatted);
+  return String(pp, 0);
 }
 
-bool KXPA100Controller::getTemperature(char* out, size_t len) {
+String KXPA100Controller::getTemperature() {
   String t = normalizeResponse(txRx("^TM;"));
-  if (t.length() == 0) {
-    return copyStringToBuffer(out, len, "0");
-  }
+  if (t.length() == 0) return "0";
   if (!stripPrefix(t, "^TM")) {
     Serial.print("Invalid temperature response prefix: ");
     Serial.println(t);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
   float tt;
   if (!parseFloat(t, tt)) {
     Serial.print("Unable to parse temperature value: ");
     Serial.println(t);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
   tt /= 10.0f;
   if (tt < -40.0f || tt > 100.0f) {
     Serial.print("Invalid temperature value received: ");
     Serial.println(tt);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
-  char formatted[16];
-  snprintf(formatted, sizeof(formatted), "%.0f", tt);
-  return copyStringToBuffer(out, len, formatted);
+  return String(tt, 0);
 }
 
 static String normalizeAntenna(String a) {
@@ -243,35 +216,29 @@ static String normalizeAntenna(String a) {
   return a;
 }
 
-bool KXPA100Controller::getAntenna(char* out, size_t len) {
+String KXPA100Controller::getAntenna() {
   String a = normalizeResponse(txRx("^AN;"));
-  if (a.length() == 0) {
-    return copyStringToBuffer(out, len, "?");
-  }
+  if (a.length() == 0) return "?";
   if (!stripPrefix(a, "^AN")) {
     Serial.print("Invalid antenna response prefix: ");
     Serial.println(a);
-    return copyStringToBuffer(out, len, "?");
+    return "?";
   }
   if (a.length() == 0) {
-    return copyStringToBuffer(out, len, "?");
+    return "?";
   }
-  return copyStringToBuffer(out, len, normalizeAntenna(a).c_str());
+  return normalizeAntenna(a);
 }
 
-bool KXPA100Controller::getMode(char* out, size_t len) {
+String KXPA100Controller::getMode() {
   String m = normalizeResponse(txRx("^MD;"));
-  if (m.length() == 0) {
-    return copyStringToBuffer(out, len, "Unknown");
-  }
+  if (m.length() == 0) return "Unknown";
   for (int i = 0; i < 3; ++i) {
-    if (m == _modeCmd[i]) {
-      return copyStringToBuffer(out, len, _modeStr[i]);
-    }
+    if (m == _modeCmd[i]) return _modeStr[i];
   }
   Serial.print("Unknown mode received: ");
   Serial.println(m);
-  return copyStringToBuffer(out, len, m.c_str());
+  return m;
 }
 
 String KXPA100Controller::setMode(const char* mode) {
@@ -283,54 +250,48 @@ String KXPA100Controller::setMode(const char* mode) {
   return c;
 }
 
-bool KXPA100Controller::getVoltage(char* out, size_t len) {
+String KXPA100Controller::getVoltage() {
   String v = normalizeResponse(txRx("^SV;"));
-  if (v.length() == 0) {
-    return copyStringToBuffer(out, len, "0.0");
-  }
+  if (v.length() == 0) return "0.0";
 
   if (!stripPrefix(v, "^SV")) {
     Serial.print("Invalid voltage response prefix: ");
     Serial.println(v);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
   float vv;
   if (!parseFloat(v, vv)) {
     Serial.print("Unable to parse voltage value: ");
     Serial.println(v);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
   vv /= 1000.0f;
   if (vv < 0.0f || vv > 20.0f) {
     Serial.print("Invalid voltage value received: ");
     Serial.println(vv);
-    return copyStringToBuffer(out, len, "ERR");
+    return "ERR";
   }
 
-  char formatted[16];
-  snprintf(formatted, sizeof(formatted), "%.1f", vv);
-  return copyStringToBuffer(out, len, formatted);
+  return String(vv, 1);
 }
 
-bool KXPA100Controller::getFaultCodes(char* out, size_t len) {
+String KXPA100Controller::getFaultCodes() {
   String f = normalizeResponse(txRx("^FL;"));
-  if (f.length() == 0) {
-    return copyStringToBuffer(out, len, "?");
-  }
+  if (f.length() == 0) return "?";
 
   if (!stripPrefix(f, "^FL")) {
     Serial.print("Invalid fault code response prefix: ");
     Serial.println(f);
-    return copyStringToBuffer(out, len, "?");
+    return "?";
   }
 
   if (f.length() == 0) {
-    return copyStringToBuffer(out, len, "OK");
+    return "OK";
   }
 
-  return copyStringToBuffer(out, len, f.c_str());
+  return f;
 }
 
 int KXPA100Controller::getBand() {
@@ -362,11 +323,6 @@ int KXPA100Controller::getBand() {
 const char* KXPA100Controller::getBandName(int index) const {
   if (index < 0 || index >= (int)_bandCount) return "Invalid";
   return _bandTable[index].name;
-}
-
-const char* KXPA100Controller::getAntennaCmd(int index) const {
-  if (index < 0 || index >= (int)_bandCount) return "";
-  return _bandTable[index].antennaCmd;
 }
 
 int KXPA100Controller::getBandIndexByFrequency(uint32_t freq) {

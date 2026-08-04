@@ -139,38 +139,12 @@ private:
   SocketState _socketState;
   unsigned long _lastConnectAttempt;
   uint8_t _retryCount;
- 
-  bool _requestPending;
-  bool _responseReady;
-  unsigned long _requestStart;
-  String _pendingResponse;
- 
+  
   void _attemptSocketConnect() {
     Serial.println("Attempting CAT-Server connection...");
     _socket.connect(_serverIP, _port);
     _socketState = CONNECTING;
     _lastConnectAttempt = millis();
-  }
- 
-  void _processPendingRequest(unsigned long now) {
-    while (_socket.available()) {
-      _pendingResponse += static_cast<char>(_socket.read());
-    }
- 
-    int terminatorIndex = _pendingResponse.indexOf(';');
-    if (terminatorIndex >= 0) {
-      _pendingResponse = _pendingResponse.substring(0, terminatorIndex);
-      _pendingResponse.trim();
-      _responseReady = true;
-      _requestPending = false;
-      return;
-    }
- 
-    if (now - _requestStart >= _timeout) {
-      Serial.println("CAT command timeout");
-      _requestPending = false;
-      _pendingResponse = "";
-    }
   }
  
   unsigned long _getBackoffDelay() {
