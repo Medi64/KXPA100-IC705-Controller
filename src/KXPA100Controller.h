@@ -22,14 +22,14 @@ public:
 
   void begin();
   bool checkConnection();
-  String getSWR();
-  String getPower();
-  String getTemperature();
-  String getAntenna();
-  String getMode();
+  bool getSWR(char* out, size_t len);
+  bool getPower(char* out, size_t len);
+  bool getTemperature(char* out, size_t len);
+  bool getAntenna(char* out, size_t len);
+  bool getMode(char* out, size_t len);
   String setMode(const char* mode);
-  String getVoltage();
-  String getFaultCodes();
+  bool getVoltage(char* out, size_t len);
+  bool getFaultCodes(char* out, size_t len);
   int getBand();
   const char* getBandName(int index) const;
   const char* getAntennaCmd(int index) const;

@@ -126,8 +126,8 @@ void backendTask(void * pvParameters);
 
 // UI functions are defined in ui.cpp; prototypes and externs are available via ui.h (included above).
 
-bool copyStringToBuffer(char* dest, size_t len, const String& src);
 bool copyStringToBuffer(char* dest, size_t len, const char* src);
+static bool updateFieldBuffer(char* dest, size_t len, const char* src, bool& dirtyFlag);
 bool stringChanged(const char* a, const char* b);
 
 // -----------------------------------------------------------------------------------------
@@ -248,24 +248,22 @@ void backendTask(void * pvParameters) {
       xSemaphoreGive(dataMutex);
     }
 
-    // Local vars for this iteration - pre-reserve to avoid fragmentation
-    String p_bandName, p_power, p_temp, p_swr;
-    String p_ant, p_mode, p_fault, p_volt;
-    p_bandName.reserve(8);
-    p_power.reserve(8);
-    p_temp.reserve(8);
-    p_swr.reserve(8);
-    p_ant.reserve(16);
-    p_mode.reserve(16);
-    p_fault.reserve(16);
-    p_volt.reserve(8);
+    // Local buffers for this iteration
+    char p_bandName[BAND_NAME_LEN] = "";
+    char p_power[VALUE_LEN] = "";
+    char p_temp[VALUE_LEN] = "";
+    char p_swr[VALUE_LEN] = "";
+    char p_ant[ANTENNA_LEN] = "";
+    char p_mode[MODE_LEN] = "";
+    char p_fault[FAULTS_LEN] = "";
+    char p_volt[VALUE_LEN] = "";
     
     bool justSwitched = false;
 
     if (manualReq) {
       kxpa.setBand(target);
       currentBandIdx = target;
-      p_bandName = kxpa.getBandName(target);
+      copyStringToBuffer(p_bandName, sizeof(p_bandName), kxpa.getBandName(target));
       justSwitched = true; 
     }
 
@@ -277,18 +275,18 @@ void backendTask(void * pvParameters) {
         int newBand = kxpa.getBand();
         if (newBand >= 0) {  // Check for error
           currentBandIdx = newBand;
-          p_bandName = kxpa.getBandName(currentBandIdx);
+          copyStringToBuffer(p_bandName, sizeof(p_bandName), kxpa.getBandName(currentBandIdx));
         }
       }
       
       // Read other values
-      p_power = kxpa.getPower();
-      p_temp  = kxpa.getTemperature();
-      p_swr   = kxpa.getSWR();
-      p_ant   = kxpa.getAntenna();
-      p_mode  = kxpa.getMode();
-      p_fault = kxpa.getFaultCodes();
-      p_volt  = kxpa.getVoltage();
+      kxpa.getPower(p_power, sizeof(p_power));
+      kxpa.getTemperature(p_temp, sizeof(p_temp));
+      kxpa.getSWR(p_swr, sizeof(p_swr));
+      kxpa.getAntenna(p_ant, sizeof(p_ant));
+      kxpa.getMode(p_mode, sizeof(p_mode));
+      kxpa.getFaultCodes(p_fault, sizeof(p_fault));
+      kxpa.getVoltage(p_volt, sizeof(p_volt));
     }
 
     // 3. Handle CAT Control (only if not doing manual override)
@@ -303,7 +301,7 @@ void backendTask(void * pvParameters) {
         if (newIdx >= MIN_POS && newIdx <= MAX_POS && newIdx != currentBandIdx) {
           kxpa.setBand(newIdx);
           currentBandIdx = newIdx;
-          p_bandName = kxpa.getBandName(currentBandIdx);
+          copyStringToBuffer(p_bandName, sizeof(p_bandName), kxpa.getBandName(currentBandIdx));
         }
       }
     }
@@ -320,34 +318,19 @@ void backendTask(void * pvParameters) {
       
       // Only update if not racing with a new manual request
       if (!sharedState.manualChangeReq) {
-        if (sharedState.bandIndex != currentBandIdx || stringChanged(sharedState.bandName, p_bandName.c_str())) {
+        if (sharedState.bandIndex != currentBandIdx || stringChanged(sharedState.bandName, p_bandName)) {
           sharedState.bandIndex = currentBandIdx;
-          copyStringToBuffer(sharedState.bandName, BAND_NAME_LEN, p_bandName);
-          sharedState.bandDirty = true;
+          updateFieldBuffer(sharedState.bandName, BAND_NAME_LEN, p_bandName, sharedState.bandDirty);
         }
       }
 
-      if (copyStringToBuffer(sharedState.power, VALUE_LEN, p_power)) {
-        sharedState.powerDirty = true;
-      }
-      if (copyStringToBuffer(sharedState.temp, VALUE_LEN, p_temp)) {
-        sharedState.tempDirty = true;
-      }
-      if (copyStringToBuffer(sharedState.swr, VALUE_LEN, p_swr)) {
-        sharedState.swrDirty = true;
-      }
-      if (copyStringToBuffer(sharedState.antenna, ANTENNA_LEN, p_ant)) {
-        sharedState.antennaDirty = true;
-      }
-      if (copyStringToBuffer(sharedState.mode, MODE_LEN, p_mode)) {
-        sharedState.modeDirty = true;
-      }
-      if (copyStringToBuffer(sharedState.faults, FAULTS_LEN, p_fault)) {
-        sharedState.faultsDirty = true;
-      }
-      if (copyStringToBuffer(sharedState.voltage, VALUE_LEN, p_volt)) {
-        sharedState.voltageDirty = true;
-      }
+      updateFieldBuffer(sharedState.power, VALUE_LEN, p_power, sharedState.powerDirty);
+      updateFieldBuffer(sharedState.temp, VALUE_LEN, p_temp, sharedState.tempDirty);
+      updateFieldBuffer(sharedState.swr, VALUE_LEN, p_swr, sharedState.swrDirty);
+      updateFieldBuffer(sharedState.antenna, ANTENNA_LEN, p_ant, sharedState.antennaDirty);
+      updateFieldBuffer(sharedState.mode, MODE_LEN, p_mode, sharedState.modeDirty);
+      updateFieldBuffer(sharedState.faults, FAULTS_LEN, p_fault, sharedState.faultsDirty);
+      updateFieldBuffer(sharedState.voltage, VALUE_LEN, p_volt, sharedState.voltageDirty);
       
       if (connChanged) {
         sharedState.connectionDirty = true;
@@ -485,8 +468,7 @@ void loop() {
         
         // Optimistic update
         sharedState.bandIndex = uiBandCounter;
-        copyStringToBuffer(sharedState.bandName, BAND_NAME_LEN, kxpa.getBandName(uiBandCounter));
-        sharedState.bandDirty = true;
+        updateFieldBuffer(sharedState.bandName, BAND_NAME_LEN, kxpa.getBandName(uiBandCounter), sharedState.bandDirty);
         
         xSemaphoreGive(dataMutex);
       }
@@ -560,22 +542,24 @@ void loop() {
 // updateConnectionUI, showPowerOffWarning, drawLeftSprite,
 // and drawRightSprite are now in ui.cpp
 
-bool copyStringToBuffer(char* dest, size_t len, const String& src) {
-  if (strcmp(dest, src.c_str()) == 0) {
-    return false;
-  }
-  src.toCharArray(dest, len);
-  dest[len - 1] = '\0';
-  return true;
-}
-
 bool copyStringToBuffer(char* dest, size_t len, const char* src) {
+  if (src == nullptr) {
+    src = "";
+  }
   if (strcmp(dest, src) == 0) {
     return false;
   }
   strncpy(dest, src, len);
   dest[len - 1] = '\0';
   return true;
+}
+
+static bool updateFieldBuffer(char* dest, size_t len, const char* src, bool& dirtyFlag) {
+  if (copyStringToBuffer(dest, len, src)) {
+    dirtyFlag = true;
+    return true;
+  }
+  return false;
 }
 
 bool stringChanged(const char* a, const char* b) {
