@@ -89,6 +89,7 @@ struct SharedData {
   char faults[FAULTS_LEN] = "";
   char voltage[VALUE_LEN] = "";
   
+  bool wifiConnected = false;
   bool catConnected = false;
   bool kxpaConnected = false;
   
@@ -137,6 +138,7 @@ void backendTask(void * pvParameters);
 void drawLeftSprite(const char* band, const char* power, const char* temp, const char* swr, bool catConn);
 void drawRightSprite(const char* antRaw, const char* mode, const char* faults, const char* voltage);
 void showStatusLine(const char* text, int color);
+void showConnectionStatus(bool wifiOk, bool catOk, bool kxpaOk);
 void showPowerOffWarning();
 
 bool copyStringToBuffer(char* dest, size_t len, const String& src);
@@ -305,6 +307,7 @@ void backendTask(void * pvParameters) {
     }
 
     // 3. Handle CAT Control (only if not doing manual override)
+    bool wifiOk = cat.isWifiConnected();
     bool catOk = cat.isConnected();
     if (catOk && !manualReq) {
       String freqStr = cat.sendCommand(CAT_COMMAND);
@@ -323,8 +326,10 @@ void backendTask(void * pvParameters) {
     // 4. Update Shared State with Dirty Flags
     if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
       bool connChanged = (sharedState.kxpaConnected != kxpaOk) || 
-                        (sharedState.catConnected != catOk);
+                        (sharedState.catConnected != catOk) ||
+                        (sharedState.wifiConnected != wifiOk);
       
+      sharedState.wifiConnected = wifiOk;
       sharedState.kxpaConnected = kxpaOk;
       sharedState.catConnected = catOk;
       
@@ -378,6 +383,7 @@ void loop() {
   M5.update();
   
   // --- Local Data Copies ---
+  bool s_wifiConn = false;
   bool s_kxpaConn = false;
   bool s_catConn = false;
   int s_bandIdx = 0;
@@ -393,6 +399,7 @@ void loop() {
 
   // Read Shared Data safely
   if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
+    s_wifiConn = sharedState.wifiConnected;
     s_kxpaConn = sharedState.kxpaConnected;
     s_catConn = sharedState.catConnected;
     s_bandIdx = sharedState.bandIndex;
@@ -520,7 +527,7 @@ void loop() {
     timerDisplay = millis();
 
     if (!s_kxpaConn) {
-      showStatusLine("No KXPA100", RED);
+      showConnectionStatus(s_wifiConn, s_catConn, s_kxpaConn);
       img1.fillSprite(WHITE); img1.pushSprite(0, 30);
       img1a.fillSprite(WHITE); img1a.pushSprite(160, 30);
       img2.fillSprite(WHITE); img2.pushSprite(0, 211);
@@ -536,17 +543,18 @@ void loop() {
     // Top Status Line & Bottom Menu (only if connection state changed)
     if (xSemaphoreTake(dataMutex, SEMAPHORE_TIMEOUT_TICKS)) {
       if (sharedState.connectionDirty || forceUpdate) {
-        if (s_catConn) {
-          showStatusLine(">>  CAT Control  <<", DARKGREEN);
+        showConnectionStatus(sharedState.wifiConnected, sharedState.catConnected, sharedState.kxpaConnected);
+        if (sharedState.catConnected) {
           img2.fillSprite(DARKGREEN);
-        } else {
-          showStatusLine(">>  Manual Control  <<", BLUE);
+        } else if (sharedState.wifiConnected) {
           img2.fillSprite(BLUE);
-          img2.setTextColor(WHITE);
-          img2.drawString("Band -", 30, 4);
-          img2.drawString("OK", 138, 4);
-          img2.drawString("Band +", 228, 4);
+        } else {
+          img2.fillSprite(BLUE);
         }
+        img2.setTextColor(WHITE);
+        img2.drawString("Band -", 30, 4);
+        img2.drawString("OK", 138, 4);
+        img2.drawString("Band +", 228, 4);
         img2.pushSprite(0, 211);
         sharedState.connectionDirty = false;
       }
@@ -600,6 +608,32 @@ void showStatusLine(const char* text, int color) {
   img0.pushSprite(0, 0);
 }
 
+void showConnectionStatus(bool wifiOk, bool catOk, bool kxpaOk) {
+  char statusText[48] = "";
+  int statusColor = BLUE;
+
+  if (!kxpaOk) {
+    if (wifiOk) {
+      snprintf(statusText, sizeof(statusText), "KXPA OFFLINE | WIFI OK");
+      statusColor = RED;
+    } else {
+      snprintf(statusText, sizeof(statusText), "KXPA OFFLINE | NO WIFI");
+      statusColor = RED;
+    }
+  } else if (catOk) {
+    snprintf(statusText, sizeof(statusText), "KXPA OK | CAT OK");
+    statusColor = DARKGREEN;
+  } else if (wifiOk) {
+    snprintf(statusText, sizeof(statusText), "KXPA OK | WIFI OK");
+    statusColor = BLUE;
+  } else {
+    snprintf(statusText, sizeof(statusText), "KXPA OK | NO WIFI");
+    statusColor = BLUE;
+  }
+
+  showStatusLine(statusText, statusColor);
+}
+
 bool copyStringToBuffer(char* dest, size_t len, const String& src) {
   if (strcmp(dest, src.c_str()) == 0) {
     return false;
@@ -651,14 +685,7 @@ void drawRightSprite(const char* antRaw, const char* mode, const char* faults, c
   String ant = antRaw;
   ant.replace("^AN1;", "ANT1");
   ant.replace("^AN2;", "ANT2");
-  ant.replace("^AN1", "ANT1");
-  ant.replace("^AN2", "ANT2");
-  if (ant == "1") {
-    ant = "ANT1";
-  } else if (ant == "2") {
-    ant = "ANT2";
-  }
-
+ 
   img1a.setFont(&fonts::FreeSansBold24pt7b);
   img1a.setTextColor(DARKGREY);
   img1a.drawString(ant.c_str(), LINE_LEFT_X, LINE1_Y);

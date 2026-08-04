@@ -86,6 +86,10 @@ public:
     return WiFi.status() == WL_CONNECTED && _socket.connected();
   }
 
+  bool isWifiConnected() {
+    return WiFi.status() == WL_CONNECTED;
+  }
+ 
   String sendCommand(const char* command) {
     if (!isConnected()) {
       return "";
