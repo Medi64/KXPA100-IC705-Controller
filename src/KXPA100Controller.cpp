@@ -75,117 +75,248 @@ bool KXPA100Controller::checkConnection() {
   return ok;
 }
 
+static String normalizeResponse(String resp) {
+  resp.trim();
+  while (resp.endsWith(";")) {
+    resp.remove(resp.length() - 1);
+    resp.trim();
+  }
+  while (resp.startsWith("\r") || resp.startsWith("\n")) {
+    resp.remove(0, 1);
+    resp.trim();
+  }
+  return resp;
+}
+
+static bool stripPrefix(String& value, const char* prefix) {
+  if (value.startsWith(prefix)) {
+    value = value.substring(strlen(prefix));
+    value.trim();
+    return true;
+  }
+  return false;
+}
+
+static bool parseInt(const String& value, int& out) {
+  char buf[32];
+  value.toCharArray(buf, sizeof(buf));
+  char* endPtr = nullptr;
+  long parsed = strtol(buf, &endPtr, 10);
+  if (endPtr == buf) {
+    return false;
+  }
+  out = static_cast<int>(parsed);
+  return true;
+}
+
+static bool parseFloat(const String& value, float& out) {
+  char buf[32];
+  value.toCharArray(buf, sizeof(buf));
+  char* endPtr = nullptr;
+  float parsed = strtof(buf, &endPtr);
+  if (endPtr == buf) {
+    return false;
+  }
+  out = parsed;
+  return true;
+}
+
 String KXPA100Controller::getSWR() {
-  String s = txRx("^SW;");
+  String s = normalizeResponse(txRx("^SW;"));
   if (s.length() == 0) return "0.0";
-  
-  s.replace("^SW", "");
-  float swr = s.toFloat() / 10.0f;
-  
-  // Sanity check
-  if (swr < 1.0 || swr > 99.9) {
-    Serial.println("Invalid SWR value received");
+  if (!stripPrefix(s, "^SW")) {
+    Serial.print("Invalid SWR response prefix: ");
+    Serial.println(s);
     return "ERR";
   }
-  
+
+  float swr;
+  if (!parseFloat(s, swr)) {
+    Serial.print("Unable to parse SWR value: ");
+    Serial.println(s);
+    return "ERR";
+  }
+
+  swr /= 10.0f;
+  if (swr < 1.0f || swr > 99.9f) {
+    Serial.print("Invalid SWR value received: ");
+    Serial.println(swr);
+    return "ERR";
+  }
+
   return String(swr, 1);
 }
 
 String KXPA100Controller::getPower() {
-  String p = txRx("^PF;");
+  String p = normalizeResponse(txRx("^PF;"));
   if (p.length() == 0) return "0";
-  
-  p.replace("^PF", "");
-  float pp = p.toFloat() / 10.0f;
-  
-  // Sanity check (KXPA100 max ~100W)
-  if (pp < 0 || pp > 150) {
-    Serial.println("Invalid power value received");
+  if (!stripPrefix(p, "^PF")) {
+    Serial.print("Invalid power response prefix: ");
+    Serial.println(p);
     return "ERR";
   }
-  
+
+  float pp;
+  if (!parseFloat(p, pp)) {
+    Serial.print("Unable to parse power value: ");
+    Serial.println(p);
+    return "ERR";
+  }
+
+  pp /= 10.0f;
+  if (pp < 0.0f || pp > 150.0f) {
+    Serial.print("Invalid power value received: ");
+    Serial.println(pp);
+    return "ERR";
+  }
+
   return String(pp, 0);
 }
 
 String KXPA100Controller::getTemperature() {
-  String t = txRx("^TM;");
+  String t = normalizeResponse(txRx("^TM;"));
   if (t.length() == 0) return "0";
-  
-  t.replace("^TM", "");
-  t.replace(";", "");
-  float tt = t.toFloat() / 10.0f;
-  
-  // Sanity check (-40°C to +100°C)
-  if (tt < -40 || tt > 100) {
-    Serial.println("Invalid temperature value received");
+  if (!stripPrefix(t, "^TM")) {
+    Serial.print("Invalid temperature response prefix: ");
+    Serial.println(t);
     return "ERR";
   }
-  
+
+  float tt;
+  if (!parseFloat(t, tt)) {
+    Serial.print("Unable to parse temperature value: ");
+    Serial.println(t);
+    return "ERR";
+  }
+
+  tt /= 10.0f;
+  if (tt < -40.0f || tt > 100.0f) {
+    Serial.print("Invalid temperature value received: ");
+    Serial.println(tt);
+    return "ERR";
+  }
+
   return String(tt, 0);
 }
 
-String KXPA100Controller::getAntenna() {
-  String a = txRx("^AN;");
-  if (a.length() == 0) return "?";
+static String normalizeAntenna(String a) {
+  a.trim();
+  if (a == "1" || a == "AN1" || a == "^AN1") {
+    return "ANT1";
+  }
+  if (a == "2" || a == "AN2" || a == "^AN2") {
+    return "ANT2";
+  }
+  if (a.startsWith("AN1")) {
+    return "ANT1";
+  }
+  if (a.startsWith("AN2")) {
+    return "ANT2";
+  }
   return a;
 }
 
+String KXPA100Controller::getAntenna() {
+  String a = normalizeResponse(txRx("^AN;"));
+  if (a.length() == 0) return "?";
+  if (!stripPrefix(a, "^AN")) {
+    Serial.print("Invalid antenna response prefix: ");
+    Serial.println(a);
+    return "?";
+  }
+  if (a.length() == 0) {
+    return "?";
+  }
+  return normalizeAntenna(a);
+}
+
 String KXPA100Controller::getMode() {
-  String m = txRx("^MD;");
+  String m = normalizeResponse(txRx("^MD;"));
   if (m.length() == 0) return "Unknown";
-  
   for (int i = 0; i < 3; ++i) {
     if (m == _modeCmd[i]) return _modeStr[i];
   }
-  
   Serial.print("Unknown mode received: ");
   Serial.println(m);
   return m;
 }
 
 String KXPA100Controller::setMode(const char* mode) {
-  String c = txRx(mode);
+  String c = normalizeResponse(txRx(mode));
+  if (c.length() == 0) {
+    Serial.print("No response for mode command: ");
+    Serial.println(mode);
+  }
   return c;
 }
 
 String KXPA100Controller::getVoltage() {
-  String v = txRx("^SV;");
+  String v = normalizeResponse(txRx("^SV;"));
   if (v.length() == 0) return "0.0";
-  
-  v.replace("^SV","");
-  float vv = v.toFloat() / 1000.0f;
-  
-  // Sanity check (typical 12-15V)
-  if (vv < 0 || vv > 20) {
-    Serial.println("Invalid voltage value received");
+
+  if (!stripPrefix(v, "^SV")) {
+    Serial.print("Invalid voltage response prefix: ");
+    Serial.println(v);
     return "ERR";
   }
-  
+
+  float vv;
+  if (!parseFloat(v, vv)) {
+    Serial.print("Unable to parse voltage value: ");
+    Serial.println(v);
+    return "ERR";
+  }
+
+  vv /= 1000.0f;
+  if (vv < 0.0f || vv > 20.0f) {
+    Serial.print("Invalid voltage value received: ");
+    Serial.println(vv);
+    return "ERR";
+  }
+
   return String(vv, 1);
 }
 
 String KXPA100Controller::getFaultCodes() {
-  String f = txRx("^FL;");
+  String f = normalizeResponse(txRx("^FL;"));
   if (f.length() == 0) return "?";
-  
-  f.replace("^FL", "");
+
+  if (!stripPrefix(f, "^FL")) {
+    Serial.print("Invalid fault code response prefix: ");
+    Serial.println(f);
+    return "?";
+  }
+
+  if (f.length() == 0) {
+    return "OK";
+  }
+
   return f;
 }
 
 int KXPA100Controller::getBand() {
-  String b = txRx("^BN;");
+  String b = normalizeResponse(txRx("^BN;"));
   if (b.length() == 0) return -1;
-  
-  b.replace("^BN", "");
-  int band = b.toInt();
-  
-  // Validate band index
+
+  if (!stripPrefix(b, "^BN")) {
+    Serial.print("Invalid band response prefix: ");
+    Serial.println(b);
+    return -1;
+  }
+
+  int band;
+  if (!parseInt(b, band)) {
+    Serial.print("Unable to parse band index: ");
+    Serial.println(b);
+    return -1;
+  }
+
   if (band < 0 || band >= (int)_bandCount) {
     Serial.print("Invalid band index received: ");
     Serial.println(band);
     return -1;
   }
-  
+
   return band;
 }
 
@@ -265,7 +396,7 @@ String KXPA100Controller::txRx(const char* cmd) {
   delay(_delayComm);
   
   // Read response with timeout (handled by setTimeout)
-  String resp = _port.readStringUntil(';');
+  String resp = normalizeResponse(_port.readStringUntil(';'));
   
   if (resp.length() == 0) {
     Serial.print("No response for command: ");

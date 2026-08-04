@@ -27,6 +27,12 @@ Architecture overview:
 #define MIN_POS         0      
 #define MAX_POS         10     
 
+static constexpr size_t BAND_NAME_LEN = 16;
+static constexpr size_t VALUE_LEN = 8;
+static constexpr size_t ANTENNA_LEN = 16;
+static constexpr size_t MODE_LEN = 16;
+static constexpr size_t FAULTS_LEN = 16;
+
 // Serial Configuration
 #define RX_PIN          16
 #define TX_PIN          17
@@ -74,14 +80,14 @@ const unsigned long BTN_REPEAT_RATE_MS = 150;
 // -----------------------------------------------------------------------------------------
 struct SharedData {
   int bandIndex = 0;
-  String bandName = "";
-  String power = "0";
-  String temp = "0";
-  String swr = "1.0";
-  String antenna = "";
-  String mode = "";
-  String faults = "";
-  String voltage = "";
+  char bandName[BAND_NAME_LEN] = "";
+  char power[VALUE_LEN] = "";
+  char temp[VALUE_LEN] = "";
+  char swr[VALUE_LEN] = "";
+  char antenna[ANTENNA_LEN] = "";
+  char mode[MODE_LEN] = "";
+  char faults[FAULTS_LEN] = "";
+  char voltage[VALUE_LEN] = "";
   
   bool catConnected = false;
   bool kxpaConnected = false;
@@ -128,11 +134,14 @@ unsigned long btnRepeatTimer = 0;
 // PROTOTYPES
 // -----------------------------------------------------------------------------------------
 void backendTask(void * pvParameters);
-void drawLeftSprite(const String& band, const String& power, const String& temp, const String& swr, bool catConn);
-void drawRightSprite(const String& antRaw, const String& mode, const String& faults, const String& voltage);
-void showStatusLine(const String& text, int color);
+void drawLeftSprite(const char* band, const char* power, const char* temp, const char* swr, bool catConn);
+void drawRightSprite(const char* antRaw, const char* mode, const char* faults, const char* voltage);
+void showStatusLine(const char* text, int color);
 void showPowerOffWarning();
-bool checkStringChanged(const String& newVal, const String& oldVal);
+
+bool copyStringToBuffer(char* dest, size_t len, const String& src);
+bool copyStringToBuffer(char* dest, size_t len, const char* src);
+bool stringChanged(const char* a, const char* b);
 
 // -----------------------------------------------------------------------------------------
 // SETUP
@@ -321,40 +330,32 @@ void backendTask(void * pvParameters) {
       
       // Only update if not racing with a new manual request
       if (!sharedState.manualChangeReq) {
-        if (sharedState.bandIndex != currentBandIdx || sharedState.bandName != p_bandName) {
+        if (sharedState.bandIndex != currentBandIdx || stringChanged(sharedState.bandName, p_bandName.c_str())) {
           sharedState.bandIndex = currentBandIdx;
-          sharedState.bandName = p_bandName;
+          copyStringToBuffer(sharedState.bandName, BAND_NAME_LEN, p_bandName);
           sharedState.bandDirty = true;
         }
       }
 
-      // Set dirty flags for changed values
-      if (sharedState.power != p_power) {
-        sharedState.power = p_power;
+      if (copyStringToBuffer(sharedState.power, VALUE_LEN, p_power)) {
         sharedState.powerDirty = true;
       }
-      if (sharedState.temp != p_temp) {
-        sharedState.temp = p_temp;
+      if (copyStringToBuffer(sharedState.temp, VALUE_LEN, p_temp)) {
         sharedState.tempDirty = true;
       }
-      if (sharedState.swr != p_swr) {
-        sharedState.swr = p_swr;
+      if (copyStringToBuffer(sharedState.swr, VALUE_LEN, p_swr)) {
         sharedState.swrDirty = true;
       }
-      if (sharedState.antenna != p_ant) {
-        sharedState.antenna = p_ant;
+      if (copyStringToBuffer(sharedState.antenna, ANTENNA_LEN, p_ant)) {
         sharedState.antennaDirty = true;
       }
-      if (sharedState.mode != p_mode) {
-        sharedState.mode = p_mode;
+      if (copyStringToBuffer(sharedState.mode, MODE_LEN, p_mode)) {
         sharedState.modeDirty = true;
       }
-      if (sharedState.faults != p_fault) {
-        sharedState.faults = p_fault;
+      if (copyStringToBuffer(sharedState.faults, FAULTS_LEN, p_fault)) {
         sharedState.faultsDirty = true;
       }
-      if (sharedState.voltage != p_volt) {
-        sharedState.voltage = p_volt;
+      if (copyStringToBuffer(sharedState.voltage, VALUE_LEN, p_volt)) {
         sharedState.voltageDirty = true;
       }
       
@@ -380,7 +381,14 @@ void loop() {
   bool s_kxpaConn = false;
   bool s_catConn = false;
   int s_bandIdx = 0;
-  String s_bandName, s_pwr, s_temp, s_swr, s_ant, s_mode, s_fault, s_volt;
+  char s_bandName[BAND_NAME_LEN] = "";
+  char s_pwr[VALUE_LEN] = "";
+  char s_temp[VALUE_LEN] = "";
+  char s_swr[VALUE_LEN] = "";
+  char s_ant[ANTENNA_LEN] = "";
+  char s_mode[MODE_LEN] = "";
+  char s_fault[FAULTS_LEN] = "";
+  char s_volt[VALUE_LEN] = "";
   bool anyDirty = false;
 
   // Read Shared Data safely
@@ -388,14 +396,22 @@ void loop() {
     s_kxpaConn = sharedState.kxpaConnected;
     s_catConn = sharedState.catConnected;
     s_bandIdx = sharedState.bandIndex;
-    s_bandName = sharedState.bandName;
-    s_pwr = sharedState.power;
-    s_temp = sharedState.temp;
-    s_swr = sharedState.swr;
-    s_ant = sharedState.antenna;
-    s_mode = sharedState.mode;
-    s_fault = sharedState.faults;
-    s_volt = sharedState.voltage;
+    strncpy(s_bandName, sharedState.bandName, BAND_NAME_LEN);
+    s_bandName[BAND_NAME_LEN - 1] = '\0';
+    strncpy(s_pwr, sharedState.power, VALUE_LEN);
+    s_pwr[VALUE_LEN - 1] = '\0';
+    strncpy(s_temp, sharedState.temp, VALUE_LEN);
+    s_temp[VALUE_LEN - 1] = '\0';
+    strncpy(s_swr, sharedState.swr, VALUE_LEN);
+    s_swr[VALUE_LEN - 1] = '\0';
+    strncpy(s_ant, sharedState.antenna, ANTENNA_LEN);
+    s_ant[ANTENNA_LEN - 1] = '\0';
+    strncpy(s_mode, sharedState.mode, MODE_LEN);
+    s_mode[MODE_LEN - 1] = '\0';
+    strncpy(s_fault, sharedState.faults, FAULTS_LEN);
+    s_fault[FAULTS_LEN - 1] = '\0';
+    strncpy(s_volt, sharedState.voltage, VALUE_LEN);
+    s_volt[VALUE_LEN - 1] = '\0';
     
     // Check if anything is dirty
     anyDirty = sharedState.bandDirty || sharedState.powerDirty || 
@@ -477,14 +493,15 @@ void loop() {
         
         // Optimistic update
         sharedState.bandIndex = uiBandCounter;
-        sharedState.bandName = kxpa.getBandName(uiBandCounter);
+        copyStringToBuffer(sharedState.bandName, BAND_NAME_LEN, kxpa.getBandName(uiBandCounter));
         sharedState.bandDirty = true;
         
         xSemaphoreGive(dataMutex);
       }
       
       s_bandIdx = uiBandCounter;
-      s_bandName = kxpa.getBandName(uiBandCounter);
+      strncpy(s_bandName, kxpa.getBandName(uiBandCounter), BAND_NAME_LEN);
+      s_bandName[BAND_NAME_LEN - 1] = '\0';
       
       uiUpdatingBand = false;
       timerDisplay = 0;
@@ -536,7 +553,7 @@ void loop() {
       xSemaphoreGive(dataMutex);
     }
 
-    String dispBandName = uiUpdatingBand ? kxpa.getBandName(uiBandCounter) : s_bandName;
+    const char* dispBandName = uiUpdatingBand ? kxpa.getBandName(uiBandCounter) : s_bandName;
     
     drawLeftSprite(dispBandName, s_pwr, s_temp, s_swr, s_catConn);
     drawRightSprite(s_ant, s_mode, s_fault, s_volt);
@@ -569,7 +586,7 @@ void showPowerOffWarning() {
   M5.Lcd.drawString("to abort shutdown", 25, 140);
 }
 
-void showStatusLine(const String& text, int color) {
+void showStatusLine(const char* text, int color) {
   img0.fillSprite(color);
   img0.setFont(&fonts::FreeSans12pt7b);
   img0.setTextColor(WHITE);
@@ -583,7 +600,29 @@ void showStatusLine(const String& text, int color) {
   img0.pushSprite(0, 0);
 }
 
-void drawLeftSprite(const String& band, const String& power, const String& temp, const String& swr, bool catConn) {
+bool copyStringToBuffer(char* dest, size_t len, const String& src) {
+  if (strcmp(dest, src.c_str()) == 0) {
+    return false;
+  }
+  src.toCharArray(dest, len);
+  dest[len - 1] = '\0';
+  return true;
+}
+
+bool copyStringToBuffer(char* dest, size_t len, const char* src) {
+  if (strcmp(dest, src) == 0) {
+    return false;
+  }
+  strncpy(dest, src, len);
+  dest[len - 1] = '\0';
+  return true;
+}
+
+bool stringChanged(const char* a, const char* b) {
+  return strcmp(a, b) != 0;
+}
+
+void drawLeftSprite(const char* band, const char* power, const char* temp, const char* swr, bool catConn) {
   img1.fillSprite(WHITE);
   img1.setFont(&fonts::FreeSansBold24pt7b);
   
@@ -606,7 +645,7 @@ void drawLeftSprite(const String& band, const String& power, const String& temp,
   img1.pushSprite(0, 30);
 }
 
-void drawRightSprite(const String& antRaw, const String& mode, const String& faults, const String& voltage) {
+void drawRightSprite(const char* antRaw, const char* mode, const char* faults, const char* voltage) {
   img1a.fillSprite(WHITE);
   
   String ant = antRaw;
@@ -614,16 +653,23 @@ void drawRightSprite(const String& antRaw, const String& mode, const String& fau
   ant.replace("^AN2;", "ANT2");
   ant.replace("^AN1", "ANT1");
   ant.replace("^AN2", "ANT2");
+  if (ant == "1") {
+    ant = "ANT1";
+  } else if (ant == "2") {
+    ant = "ANT2";
+  }
 
   img1a.setFont(&fonts::FreeSansBold24pt7b);
   img1a.setTextColor(DARKGREY);
-  img1a.drawString(ant, LINE_LEFT_X, LINE1_Y);
+  img1a.drawString(ant.c_str(), LINE_LEFT_X, LINE1_Y);
   
   img1a.setFont(&fonts::FreeSansBold12pt7b);
   img1a.setTextColor(DARKGREY);
   img1a.drawString(mode, LINE_LEFT_X, LINE2_Y);
   img1a.drawString(faults, LINE_LEFT_X, LINE3_Y);
-  img1a.drawString("Supply " + voltage + "V", LINE_LEFT_X, LINE4_Y);
+  char supplyText[VALUE_LEN + 16];
+  snprintf(supplyText, sizeof(supplyText), "Supply %sV", voltage);
+  img1a.drawString(supplyText, LINE_LEFT_X, LINE4_Y);
   
   img1a.pushSprite(160, 30);
 }

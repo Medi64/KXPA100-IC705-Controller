@@ -119,30 +119,56 @@ private:
     CONNECTING,
     CONNECTED
   };
-
+ 
   static const uint16_t CONNECT_TIMEOUT_MS = 2000;
   static const uint16_t INITIAL_BACKOFF_MS = 500;
   static const uint16_t MAX_BACKOFF_MS = 30000;
   static const uint8_t MAX_RETRIES = 10;
-
+ 
   const char* _ssid;
   const char* _password;
   const char* _serverIP;
   uint16_t _port;
   uint16_t _timeout;
   WiFiClient _socket;
-  
+   
   SocketState _socketState;
   unsigned long _lastConnectAttempt;
   uint8_t _retryCount;
-
+ 
+  bool _requestPending;
+  bool _responseReady;
+  unsigned long _requestStart;
+  String _pendingResponse;
+ 
   void _attemptSocketConnect() {
     Serial.println("Attempting CAT-Server connection...");
     _socket.connect(_serverIP, _port);
     _socketState = CONNECTING;
     _lastConnectAttempt = millis();
   }
-
+ 
+  void _processPendingRequest(unsigned long now) {
+    while (_socket.available()) {
+      _pendingResponse += static_cast<char>(_socket.read());
+    }
+ 
+    int terminatorIndex = _pendingResponse.indexOf(';');
+    if (terminatorIndex >= 0) {
+      _pendingResponse = _pendingResponse.substring(0, terminatorIndex);
+      _pendingResponse.trim();
+      _responseReady = true;
+      _requestPending = false;
+      return;
+    }
+ 
+    if (now - _requestStart >= _timeout) {
+      Serial.println("CAT command timeout");
+      _requestPending = false;
+      _pendingResponse = "";
+    }
+  }
+ 
   unsigned long _getBackoffDelay() {
     // Exponential backoff: 500ms, 1s, 2s, 4s, 8s, ... max 30s
     unsigned long backoff = INITIAL_BACKOFF_MS * (1 << min(_retryCount, (uint8_t)6));
