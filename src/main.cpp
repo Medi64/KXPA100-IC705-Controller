@@ -546,16 +546,18 @@ void loop() {
         showConnectionStatus(sharedState.wifiConnected, sharedState.catConnected, sharedState.kxpaConnected);
         if (sharedState.catConnected) {
           img2.fillSprite(DARKGREEN);
-        } else if (sharedState.wifiConnected) {
+          img2.pushSprite(0, 211);
+        } else if (sharedState.kxpaConnected) {
           img2.fillSprite(BLUE);
+          img2.setTextColor(WHITE);
+          img2.drawString("Band -", 30, 4);
+          img2.drawString("OK", 138, 4);
+          img2.drawString("Band +", 228, 4);
+          img2.pushSprite(0, 211);
         } else {
           img2.fillSprite(BLUE);
+          img2.pushSprite(0, 211);
         }
-        img2.setTextColor(WHITE);
-        img2.drawString("Band -", 30, 4);
-        img2.drawString("OK", 138, 4);
-        img2.drawString("Band +", 228, 4);
-        img2.pushSprite(0, 211);
         sharedState.connectionDirty = false;
       }
       xSemaphoreGive(dataMutex);
