@@ -18,10 +18,10 @@
 
 The KXPA100 Remote Control system enables wireless control of an Elecraft KXPA100 HF amplifier through an ICOM IC-705 transceiver. The system runs on an M5Stack ESP32 device and implements a dual-core architecture for responsive UI and reliable communication.
 
-![Alt Text Description](IMG_1231.jpg)
-![Alt Text Description](IMG_1230.jpg)
-![Alt Text Description](IMG_1229.jpg)
-![Alt Text Description](IMG_1228.jpg)
+![Alt Text Description](Pictures/IMG_1231.jpg)
+![Alt Text Description](Pictures/IMG_1230.jpg)
+![Alt Text Description](Pictures/IMG_1229.jpg)
+![Alt Text Description](Pictures/IMG_1228.jpg)
 
 ### Key Features
 - **Dual-Core Architecture**: Separate cores for UI (Core 1) and backend communication (Core 0)
@@ -44,73 +44,74 @@ The KXPA100 Remote Control system enables wireless control of an Elecraft KXPA10
 ## Architecture Diagram
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                        M5Stack ESP32 Hardware                           │
-│                                                                         │
-│  ┌───────────────────────────────┐  ┌──────────────────────────────┐  │
-│  │   Core 1 - UI Task            │  │  Core 0 - Backend Task       │  │
-│  │   (High Priority)             │  │  (Communication Handler)     │  │
-│  │                               │  │                              │  │
-│  │  ┌─────────────────────┐     │  │  ┌────────────────────┐     │  │
-│  │  │  Button Handler     │     │  │  │  CAT WiFi Client   │     │  │
-│  │  │  - BtnA (Band+)     │     │  │  │  - WiFi STA        │     │  │
-│  │  │  - BtnB (OK)        │     │  │  │  - TCP Socket      │     │  │
-│  │  │  - BtnC (Band-)     │     │  │  │  - State Machine   │     │  │
-│  │  └─────────────────────┘     │  │  └────────────────────┘     │  │
-│  │           │                   │  │           │                 │  │
-│  │           ▼                   │  │           ▼                 │  │
-│  │  ┌─────────────────────┐     │  │  ┌────────────────────┐     │  │
-│  │  │  Display Manager    │     │  │  │  KXPA Controller   │     │  │
-│  │  │  - Canvas Sprites   │     │  │  │  - Serial UART     │     │  │
-│  │  │  - Dirty Flags      │     │  │  │  - Command Parser  │     │  │
-│  │  │  - 500ms Update     │     │  │  │  - Band Logic      │     │  │
-│  │  └─────────────────────┘     │  │  └────────────────────┘     │  │
-│  │           │                   │  │           │                 │  │
-│  └───────────┼───────────────────┘  └───────────┼─────────────────┘  │
-│              │                                   │                    │
-│              └──────────┬────────────────────────┘                    │
-│                         ▼                                             │
-│              ┌──────────────────────┐                                 │
-│              │  Semaphore Mutex     │                                 │
-│              │  (Thread Safety)     │                                 │
-│              └──────────┬───────────┘                                 │
-│                         │                                             │
-│                         ▼                                             │
-│              ┌──────────────────────┐                                 │
-│              │   Shared State       │                                 │
-│              │  - Band Info         │                                 │
-│              │  - Status Data       │                                 │
-│              │  - Dirty Flags       │                                 │
-│              │  - Request Flags     │                                 │
-│              └──────────────────────┘                                 │
-│                                                                         │
-│  ┌──────────────────────┐          ┌──────────────────────┐          │
-│  │  Serial2 UART        │          │  WiFi Radio          │          │
-│  │  RX: GPIO 16         │          │  STA Mode            │          │
-│  │  TX: GPIO 17         │          │  2.4GHz              │          │
-│  │  38400 Baud Inverted │          │                      │          │
-│  └──────────┬───────────┘          └──────────┬───────────┘          │
-└─────────────┼──────────────────────────────────┼──────────────────────┘
-              │                                  │
-              ▼                                  ▼
-   ┌──────────────────────┐          ┌──────────────────────┐
-   │  KXPA100 Amplifier   │          │  WiFi Router         │
-   │  - Band Selection    │          │  192.168.188.x       │
-   │  - Status Reporting  │          │                      │
-   │  - Fault Monitoring  │          └──────────┬───────────┘
-   └──────────────────────┘                     │
-                                                ▼
-                                     ┌──────────────────────┐
-                                     │  CAT Server          │
-                                     │  rigctld:2020        │
-                                     │  192.168.188.33      │
-                                     └──────────┬───────────┘
-                                                │
-                                                ▼
-                                     ┌──────────────────────┐
-                                     │  IC-705 Transceiver  │
-                                     │  Frequency Source    │
-                                     └──────────────────────┘
+────────────────────────────────────────────────────────────────────────────┐
+│                        M5Stack ESP32 Hardware                             │
+│                                                                           │
+│  ┌───────────────────────────────┐      ┌──────────────────────────────┐  │
+│  │        Core 1 - UI Task       │      │     Core 0 - Backend Task    │  │
+│  │        (High Priority)        │      │    (Communication Handler)   │  │
+│  │                               │      │                              │  │
+│  │  ┌─────────────────────┐      │      │  ┌────────────────────┐      │  │
+│  │  │   Button Handler    │      │      │  │   CAT WiFi Client  │      │  │
+│  │  │   - BtnA (Band+)    │      │      │  │   - WiFi STA       │      │  │
+│  │  │   - BtnB (OK)       │      │      │  │   - TCP Socket     │      │  │
+│  │  │   - BtnC (Band-)    │      │      │  │   - State Machine  │      │  │
+│  │  └──────────┬──────────┘      │      │  └──────────┬─────────┘      │  │
+│  │             │                 │      │             │                │  │
+│  │             ▼                 │      │             ▼                │  │
+│  │  ┌─────────────────────┐      │      │  ┌────────────────────┐      │  │
+│  │  │   Display Manager   │      │      │  │   KXPA Controller  │      │  │
+│  │  │   - Canvas Sprites  │      │      │  │   - Serial UART    │      │  │
+│  │  │   - Dirty Flags     │      │      │  │   - Command Parser │      │  │
+│  │  │   - 500ms Update    │      │      │  │   - Band Logic     │      │  │
+│  │  └──────────┬──────────┘      │      │  └──────────┬─────────┘      │  │
+│  │             │                 │      │             │                │  │
+│  └─────────────┼─────────────────┘      └─────────────┼────────────────┘  │
+│                │                                      │                   │
+│                └──────────┬───────────────────────────┘                   │
+│                           ▼                                               │
+│                ┌──────────────────────┐                                   │
+│                │   Semaphore Mutex    │                                   │
+│                │   (Thread Safety)    │                                   │
+│                └──────────┬───────────┘                                   │
+│                           │                                               │
+│                           ▼                                               │
+│                ┌──────────────────────┐                                   │
+│                │     Shared State     │                                   │
+│                │    - Band Info       │                                   │
+│                │    - Status Data     │                                   │
+│                │    - Dirty Flags     │                                   │
+│                │    - Request Flags   │                                   │
+│                └──────────────────────┘                                   │
+│                                                                           │
+│  ┌──────────────────────┐                ┌──────────────────────┐         │
+│  │   Serial2 UART       │                │      WiFi Radio      │         │
+│  │   RX: GPIO 16        │                │      STA Mode        │         │
+│  │   TX: GPIO 17        │                │      2.4GHz          │         │
+│  │   38400 Baud Inv.    │                │                      │         │
+│  └──────────┬───────────┘                └──────────┬───────────┘         │
+└─────────────┼───────────────────────────────────────┼─────────────────────┘
+              │                                       │
+              ▼                                       ▼
+   ┌──────────────────────┐                ┌──────────────────────┐
+   │  KXPA100 Amplifier   │                │     WiFi Router      │
+   │  - Band Selection    │                │    xxx.xxx.xxx.xxx   │
+   │  - Status Reporting  │                │                      │
+   │  - Fault Monitoring  │                └──────────┬───────────┘
+   └──────────────────────┘                           │
+                                                      ▼
+                                           ┌──────────────────────┐
+                                           │      CAT Server      │
+                                           │    rigctld:xxxx      │
+                                           │    xxx.xxx.xxx.xxx   │
+                                           └──────────┬───────────┘
+                                                      │
+                                                      ▼
+                                           ┌──────────────────────┐
+                                           │  IC-705 Transceiver  │
+                                           │   Frequency Source   │
+                                           └──────────────────────┘
+
 ```
 
 ---
@@ -262,7 +263,7 @@ IC-705 (Frequency Change)
     │
     ▼
 CAT Server (rigctld)
-    │ TCP Port 2020
+    │ TCP Port xxxx
     ▼
 CatWifiClient.sendCommand("f\n")
     │
@@ -508,8 +509,8 @@ String txRx(const char* cmd) {
 #### Connection Parameters
 ```cpp
 Protocol:    TCP
-Server:      192.168.188.33
-Port:        2020
+Server:      xxx.xxx.xxx.xxx
+Port:        xxxx
 Timeout:     10000ms
 Mode:        WiFi Station (STA)
 Reconnect:   Exponential backoff (500ms to 30s)
@@ -769,8 +770,8 @@ const char* ssid = "your-wifi-ssid";
 const char* password = "your-wifi-password";
 
 // CAT Server
-const char* CAT_SERVER = "192.168.188.33";
-const uint16_t RIGCTLD_PORT = 2020;
+const char* CAT_SERVER = "xxx.xxx.xxx.xxx";
+const uint16_t RIGCTLD_PORT = xxxx;
 ```
 
 ---
