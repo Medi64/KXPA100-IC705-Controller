@@ -3,12 +3,26 @@
 
 class CatWifiClient {
 public:
-  CatWifiClient(const char* ssid, const char* password,
-                const char* serverIP, uint16_t port, uint16_t timeout)
+  CatWifiClient()
+      : _port(0), _timeout(0),
+        _socketState(DISCONNECTED), _lastConnectAttempt(0),
+        _retryCount(0) {}
+
+  CatWifiClient(const String& ssid, const String& password,
+                const String& serverIP, uint16_t port, uint16_t timeout)
       : _ssid(ssid), _password(password),
         _serverIP(serverIP), _port(port), _timeout(timeout),
         _socketState(DISCONNECTED), _lastConnectAttempt(0),
         _retryCount(0) {}
+
+  void setConfig(const String& ssid, const String& password,
+                 const String& serverIP, uint16_t port, uint16_t timeout) {
+    _ssid = ssid;
+    _password = password;
+    _serverIP = serverIP;
+    _port = port;
+    _timeout = timeout;
+  }
 
   void begin() {
     Serial.println("Starting WiFi...");
@@ -16,7 +30,7 @@ public:
     WiFi.disconnect(true);
     delay(100);
 
-    WiFi.begin(_ssid, _password);
+    WiFi.begin(_ssid.c_str(), _password.c_str());
 
     // Event Callback - NON-BLOCKING
     WiFi.onEvent([this](arduino_event_id_t event, arduino_event_info_t info) {
@@ -30,7 +44,7 @@ public:
         case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
           Serial.println("WiFi disconnected, trying to reconnect...");
           _socketState = DISCONNECTED;
-          WiFi.begin(_ssid, _password);
+          WiFi.begin(_ssid.c_str(), _password.c_str());
           break;
       }
     });
@@ -129,9 +143,9 @@ private:
   static const uint16_t MAX_BACKOFF_MS = 30000;
   static const uint8_t MAX_RETRIES = 10;
  
-  const char* _ssid;
-  const char* _password;
-  const char* _serverIP;
+  String _ssid;
+  String _password;
+  String _serverIP;
   uint16_t _port;
   uint16_t _timeout;
   WiFiClient _socket;
@@ -142,7 +156,7 @@ private:
   
   void _attemptSocketConnect() {
     Serial.println("Attempting CAT-Server connection...");
-    _socket.connect(_serverIP, _port);
+    _socket.connect(_serverIP.c_str(), _port);
     _socketState = CONNECTING;
     _lastConnectAttempt = millis();
   }

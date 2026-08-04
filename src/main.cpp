@@ -33,9 +33,9 @@ More information is available in the README.md file.
 */
 
 #include <M5Unified.h>
+#include <Preferences.h>
 #include "KXPA100Controller.h"
 #include "CatWifiClient.h"
-#include "secrets.h"
 #include "ui.h"
 
 #define MIN_POS         0      
@@ -120,7 +120,20 @@ M5Canvas img1a(&M5.Lcd);
 M5Canvas img2(&M5.Lcd);
 
 KXPA100Controller kxpa(Serial2, RX_PIN, TX_PIN, BAUD_RATE, DELAY_COMM_MS, INVERTED);
-CatWifiClient cat(ssid, password, CAT_SERVER, RIGCTLD_PORT, CAT_TIMEOUT_MS);
+CatWifiClient cat;
+Preferences prefs;
+
+struct DeviceConfig {
+  String ssid;
+  String password;
+  String serverIP;
+  uint16_t port = 0;
+  bool valid() const {
+    return ssid.length() > 0 && serverIP.length() > 0 && port > 0;
+  }
+};
+
+DeviceConfig deviceConfig;
 
 // UI Local Variables
 int uiBandCounter = 0;
@@ -136,6 +149,12 @@ unsigned long btnRepeatTimer = 0;
 // PROTOTYPES
 // -----------------------------------------------------------------------------------------
 void backendTask(void * pvParameters);
+
+void loadConfiguration();
+void saveConfiguration();
+void showConfigScreen(const String& title, const String& prompt, const String& secondary = "");
+String promptForConfigValue(const String& prompt, const String& displayPrompt, bool allowEmpty = false);
+void enterConfigMode();
 
 // UI functions are defined in ui.cpp; prototypes and externs are available via ui.h (included above).
 
@@ -163,8 +182,22 @@ void setup() {
     while(1) delay(1000); // Halt
   }
 
+  // Load stored configuration and optionally enter configuration mode
+  loadConfiguration();
+  bool enterConfig = !deviceConfig.valid();
+  M5.update();
+  if (M5.BtnA.isPressed() && M5.BtnC.isPressed()) {
+    enterConfig = true;
+  }
+
+  if (enterConfig) {
+    enterConfigMode();
+    saveConfiguration();
+  }
+
   // Initialize Hardware
   kxpa.begin();
+  cat.setConfig(deviceConfig.ssid, deviceConfig.password, deviceConfig.serverIP, deviceConfig.port, CAT_TIMEOUT_MS);
   cat.begin();
 
   // Initialize Sprites
@@ -572,6 +605,118 @@ void loop() {
 // Implementations of showStatusLine, showConnectionStatus,
 // updateConnectionUI, showPowerOffWarning, drawLeftSprite,
 // and drawRightSprite are now in ui.cpp
+
+void showConfigScreen(const String& title, const String& prompt, const String& secondary) {
+  M5.Lcd.fillScreen(BLACK);
+  M5.Lcd.setTextSize(2);
+  M5.Lcd.setTextColor(WHITE);
+  M5.Lcd.setCursor(0, 0);
+  M5.Lcd.println(title);
+  M5.Lcd.setTextSize(1);
+  M5.Lcd.println();
+  M5.Lcd.println(prompt);
+  if (secondary.length() > 0) {
+    M5.Lcd.println();
+    M5.Lcd.println(secondary);
+  }
+}
+
+String promptForConfigValue(const String& prompt, const String& displayPrompt, bool allowEmpty) {
+  while (true) {
+    while (Serial.available()) {
+      Serial.read();
+    }
+
+    Serial.println();
+    Serial.println(prompt);
+    Serial.print("> ");
+    showConfigScreen("CONFIG MODE", displayPrompt, "Type your response in the terminal and press Enter.");
+
+    while (!Serial.available()) {
+      M5.update();
+      delay(10);
+    }
+
+    String input = Serial.readStringUntil('\n');
+    input.trim();
+    Serial.print("You entered: ");
+    Serial.println(input);
+    showConfigScreen("CONFIG MODE", displayPrompt, "You entered: " + input);
+
+    if (input.length() > 0 || allowEmpty) {
+      return input;
+    }
+
+    Serial.println("Input cannot be empty. Please try again.");
+    showConfigScreen("CONFIG MODE", "Input cannot be empty.", displayPrompt);
+    delay(500);
+  }
+}
+
+void loadConfiguration() {
+  prefs.begin("config", true);
+  deviceConfig.ssid = prefs.getString("ssid", "");
+  deviceConfig.password = prefs.getString("password", "");
+  deviceConfig.serverIP = prefs.getString("server", "");
+  deviceConfig.port = prefs.getUInt("port", 0);
+  prefs.end();
+
+  if (deviceConfig.valid()) {
+    Serial.println("Loaded configuration from non-volatile memory.");
+    Serial.print("SSID: ");
+    Serial.println(deviceConfig.ssid);
+    Serial.print("CAT server: ");
+    Serial.print(deviceConfig.serverIP);
+    Serial.print(":");
+    Serial.println(deviceConfig.port);
+  } else {
+    Serial.println("No valid configuration found.");
+  }
+}
+
+void saveConfiguration() {
+  prefs.begin("config", false);
+  prefs.putString("ssid", deviceConfig.ssid);
+  prefs.putString("password", deviceConfig.password);
+  prefs.putString("server", deviceConfig.serverIP);
+  prefs.putUInt("port", deviceConfig.port);
+  prefs.putBool("configured", true);
+  prefs.end();
+
+  Serial.println("Configuration saved to non-volatile memory.");
+  Serial.print("SSID: ");
+  Serial.println(deviceConfig.ssid);
+  Serial.print("CAT server: ");
+  Serial.print(deviceConfig.serverIP);
+  Serial.print(":");
+  Serial.println(deviceConfig.port);
+}
+
+void enterConfigMode() {
+  Serial.println("Entering configuration mode.");
+  showConfigScreen("CONFIG MODE", "Entering configuration mode.", "Use the terminal to enter values.");
+  delay(1000);
+
+  deviceConfig.ssid = promptForConfigValue("Enter WiFi SSID:", "WiFi SSID:");
+  deviceConfig.password = promptForConfigValue("Enter WiFi password (leave blank if none):", "WiFi password:", true);
+  deviceConfig.serverIP = promptForConfigValue("Enter CAT server IP address:", "CAT server IP:");
+
+  while (true) {
+    String portText = promptForConfigValue("Enter CAT server port:", "CAT server port:");
+    portText.trim();
+    int portValue = portText.toInt();
+    if (portValue > 0 && portValue <= 65535) {
+      deviceConfig.port = static_cast<uint16_t>(portValue);
+      break;
+    }
+    Serial.println("Invalid port value. Please enter a number between 1 and 65535.");
+    showConfigScreen("CONFIG MODE", "Invalid port value.", "Enter a number between 1 and 65535.");
+  }
+
+  Serial.println("All configuration values received.");
+  showConfigScreen("CONFIG SAVED", "Configuration completed.", "Restarting normal operation...");
+  delay(1500);
+}
 
 bool copyStringToBuffer(char* dest, size_t len, const String& src) {
   if (strcmp(dest, src.c_str()) == 0) {
