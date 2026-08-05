@@ -76,6 +76,7 @@ bool KXPA100Controller::checkConnection() {
 }
 
 static String normalizeResponse(String resp) {
+  // Strip framing characters left by the serial read so parsers see payload only.
   resp.trim();
   while (resp.endsWith(";")) {
     resp.remove(resp.length() - 1);
@@ -89,6 +90,7 @@ static String normalizeResponse(String resp) {
 }
 
 static bool stripPrefix(String& value, const char* prefix) {
+  // Remove the expected protocol tag and leave the numeric or text payload.
   if (value.startsWith(prefix)) {
     value = value.substring(strlen(prefix));
     value.trim();
@@ -98,6 +100,7 @@ static bool stripPrefix(String& value, const char* prefix) {
 }
 
 static bool parseInt(const String& value, int& out) {
+  // Parse through strtol so malformed numeric fields can be rejected.
   char buf[32];
   value.toCharArray(buf, sizeof(buf));
   char* endPtr = nullptr;
@@ -110,6 +113,7 @@ static bool parseInt(const String& value, int& out) {
 }
 
 static bool parseFloat(const String& value, float& out) {
+  // Parse through strtof so malformed numeric fields can be rejected.
   char buf[32];
   value.toCharArray(buf, sizeof(buf));
   char* endPtr = nullptr;
@@ -200,6 +204,7 @@ String KXPA100Controller::getTemperature() {
 }
 
 static String normalizeAntenna(String a) {
+  // Collapse controller-specific antenna variants into the UI labels.
   a.trim();
   if (a == "1" || a == "AN1" || a == "^AN1") {
     return "ANT1";
@@ -326,6 +331,7 @@ const char* KXPA100Controller::getBandName(int index) const {
 }
 
 int KXPA100Controller::getBandIndexByFrequency(uint32_t freq) {
+  // Return the first band range that contains the reported frequency.
   for (size_t i = 0; i < _bandCount; ++i) {
     if (freq >= _bandTable[i].lowerFreq && freq <= _bandTable[i].upperFreq) {
       return i;
@@ -342,24 +348,23 @@ void KXPA100Controller::setBand(int idx) {
     return;
   }
   
-  // Retry logic for critical commands
+  // Write the band and antenna commands, then verify the controller accepted them.
   for (uint8_t attempt = 0; attempt < MAX_RETRIES; attempt++) {
     _port.write(_bandTable[idx].bandCmd);           
     delay(_delayComm); 
     _port.write(_bandTable[idx].antennaCmd);
     delay(_delayComm);
     
-    // Verify the band was set (optional but recommended)
     int actualBand = getBand();
     if (actualBand == idx) {
-      return; // Success
+      return;
     }
     
     Serial.print("setBand retry ");
     Serial.print(attempt + 1);
     Serial.print("/");
     Serial.println(MAX_RETRIES);
-    delay(50); // Small delay before retry
+    delay(50);
   }
   
   Serial.println("setBand: Failed after retries");
@@ -370,18 +375,16 @@ void KXPA100Controller::setBand(int idx) {
 //-----------------------------------------------------------------------------
 
 String KXPA100Controller::txRx(const char* cmd) {
-  // Check if port is available
+  // Clear stale input, send one command, and read a single ';'-terminated reply.
   if (!_port) {
     Serial.println("Serial port not available");
     return "";
   }
   
-  // Clear any stale data in RX buffer
   while (_port.available()) {
     _port.read();
   }
   
-  // Send command
   size_t written = _port.write(cmd);
   if (written != strlen(cmd)) {
     Serial.println("Incomplete command write");
@@ -390,7 +393,6 @@ String KXPA100Controller::txRx(const char* cmd) {
   
   delay(_delayComm);
   
-  // Read response with timeout (handled by setTimeout)
   String resp = normalizeResponse(_port.readStringUntil(';'));
   
   if (resp.length() == 0) {

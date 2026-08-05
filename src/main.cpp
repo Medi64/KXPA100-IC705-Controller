@@ -37,6 +37,7 @@ More information is available in the README.md file.
 #include "KXPA100Controller.h"
 #include "CatWifiClient.h"
 #include "ui.h"
+#include "network_config.h"
 
 #define MIN_POS         0      
 #define MAX_POS         10     
@@ -122,16 +123,6 @@ M5Canvas img2(&M5.Lcd);
 KXPA100Controller kxpa(Serial2, RX_PIN, TX_PIN, BAUD_RATE, DELAY_COMM_MS, INVERTED);
 CatWifiClient cat;
 Preferences prefs;
-
-struct DeviceConfig {
-  String ssid;
-  String password;
-  String serverIP;
-  uint16_t port = 0;
-  bool valid() const {
-    return ssid.length() > 0 && serverIP.length() > 0 && port > 0;
-  }
-};
 
 DeviceConfig deviceConfig;
 
@@ -632,12 +623,25 @@ String promptForConfigValue(const String& prompt, const String& displayPrompt, b
     Serial.print("> ");
     showConfigScreen("CONFIG MODE", displayPrompt, "Type your response in the terminal and press Enter.");
 
-    while (!Serial.available()) {
-      M5.update();
-      delay(10);
+    String input = "";
+    while (true) {
+      while (!Serial.available()) {
+        M5.update();
+        delay(10);
+      }
+      char c = Serial.read();
+      if (c == '\r' || c == '\n') {
+        break;
+      } else if (c == '\b' || c == 0x7F) {
+        if (input.length() > 0) {
+          input.remove(input.length() - 1);
+          Serial.print("\b \b");
+        }
+      } else {
+        input += c;
+        Serial.print(c);
+      }
     }
-
-    String input = Serial.readStringUntil('\n');
     input.trim();
     Serial.print("You entered: ");
     Serial.println(input);

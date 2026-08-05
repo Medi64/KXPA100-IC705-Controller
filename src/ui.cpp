@@ -1,9 +1,10 @@
 #include "ui.h"
 #include <Arduino.h> // for String
 
-// Implementations of UI functions moved out of main.cpp for clarity
+// UI drawing helpers for the current screen layout.
 
 void showPowerOffWarning() {
+  // Draw the shutdown warning banner across the lower third of the screen.
   M5.Lcd.fillRect(0, 80, 320, 80, RED);
   M5.Lcd.setTextColor(WHITE);
   M5.Lcd.setTextSize(2);
@@ -13,6 +14,7 @@ void showPowerOffWarning() {
 }
 
 void showStatusLine(const char* text, int color) {
+  // Center the status text in the top sprite and publish it immediately.
   img0.fillSprite(color);
   img0.setFont(&fonts::FreeSans12pt7b);
   img0.setTextColor(WHITE);
@@ -27,6 +29,7 @@ void showStatusLine(const char* text, int color) {
 }
 
 void showConnectionStatus(bool wifiOk, bool catOk, bool kxpaOk) {
+  // Convert the current link state into the top-line status message.
   char statusText[48] = "";
   int statusColor = BLUE;
 
@@ -53,10 +56,10 @@ void showConnectionStatus(bool wifiOk, bool catOk, bool kxpaOk) {
 }
 
 void updateConnectionUI(bool wifiOk, bool catOk, bool kxpaOk) {
-  // Draw status line text
+  // Refresh the status bar first so connection changes are visible at once.
   showConnectionStatus(wifiOk, catOk, kxpaOk);
 
-  // Draw bottom menu according to connection state
+  // Only the active control mode gets button labels in the bottom bar.
   if (catOk) {
     img2.fillSprite(DARKGREEN);
     img2.pushSprite(0, 211);
@@ -74,6 +77,7 @@ void updateConnectionUI(bool wifiOk, bool catOk, bool kxpaOk) {
 }
 
 void drawLeftSprite(const char* band, const char* power, const char* temp, const char* swr, bool catConn) {
+  // Render the amplifier metrics on the left half of the display.
   img1.fillSprite(WHITE);
   img1.setFont(&fonts::FreeSansBold24pt7b);
 
@@ -97,6 +101,7 @@ void drawLeftSprite(const char* band, const char* power, const char* temp, const
 }
 
 void drawRightSprite(const char* antRaw, const char* mode, const char* faults, const char* voltage) {
+  // Render antenna, mode, fault, and supply data on the right half.
   img1a.fillSprite(WHITE);
 
   String ant = antRaw;
