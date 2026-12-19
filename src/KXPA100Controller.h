@@ -32,11 +32,19 @@ public:
   String getFaultCodes();
   int getBand();
   const char* getBandName(int index) const;
-  int getBandIndexByFrequency(uint32_t freq);
+  int getBandIndexByFrequency(uint32_t freq) const;
   void setBand(int idx);
- 
+
 private:
   String txRx(const char* cmd);
+  String getScaledValue(const char* cmd,
+                        const char* prefix,
+                        float divisor,
+                        float minVal,
+                        float maxVal,
+                        unsigned int decimals,
+                        const char* emptyFallback = "ERR");
+
   HardwareSerial& _port;
   int _rxPin;
   int _txPin;

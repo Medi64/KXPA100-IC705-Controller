@@ -1,312 +1,188 @@
-# KXPA100 Band Switch Remote Control
+# KXPA100 Remote Control — Software Maintenance Documentation
 
-## Introduction and Purpose
-
-This firmware provides a **compact remote control interface** for the **Elecraft KXPA100** linear amplifier using an **M5 Stack Core ESP32** device. It seamlessly integrates with the **ICOM IC-705** transceiver for wireless band control and monitoring.
-
-### Key Features
-- **Manual Band Control**: Select bands locally using physical buttons
-- **CAT Integration**: Automatic band switching synchronized with IC-705 frequency changes
-- **Real-time Status Monitoring**: Display power output, temperature, SWR, antenna selection, mode, and fault codes
-- **Safety Features**: Auto power-off if amplifier connection is lost for 30 seconds
-- **Easy Configuration**: Terminal-based setup via USB serial port
-- **Dual-Core Architecture**: Responsive UI on Core 1, reliable backend communication on Core 0
-
-### Products Involved
-- **ICOM IC-705** (CAT transceiver)
-- **Elecraft KXPA100** (Linear amplifier)
-- **M5 Stack Core** (ESP32-based control unit)
+**Project:** KXPA100 Remote Control via IC-705 & M5Stack  
+**Author:** René Mederlet (HB9HGW)  
+**Target Hardware:** M5Stack Core (ESP32)  
+**Framework:** Arduino-ESP32 (Core 3.x) / FreeRTOS / M5Unified  
 
 ---
 
-## Architecture
+## 1. System Overview
 
-This firmware is built on a **multi-tasking architecture** that runs on the ESP32's dual cores:
+This firmware turns an M5Stack Core into a compact remote control and telemetry unit for an **Elecraft KXPA100** amplifier, with optional wireless **CAT (Computer Aided Transceiver)** frequency tracking for an **ICOM IC-705** transceiver.
 
-### Core 1 - UI Task (User Interface & Input)
-- Handles button inputs and display updates
-- Keeps the user interface responsive regardless of backend communication load
-- Manages local band selection logic and visual feedback
-- Detects connection status (WiFi, CAT, KXPA100)
-- Implements auto power-off with visual warning
-
-### Core 0 - Backend Task (Communication & Control)
-- Manages WiFi connectivity
-- Communicates with IC-705 via CAT protocol over WiFi
-- Polls KXPA100 amplifier status via serial connection (38400 baud, inverted logic)
-- Applies band changes from manual input or CAT commands
-- Monitors amplifier health and connection status
-
-### Synchronization
-- Shared state is protected by a **mutex** to prevent concurrent access issues
-- Dirty flags optimize display updates by only redrawing changed values
-- Non-blocking communication ensures neither core gets blocked waiting for responses
-
-### Communication Interfaces
-- **Serial (UART2)**: Connected to KXPA100 amplifier (38400 baud, inverted)
-  - RX: GPIO 16
-  - TX: GPIO 17
-- **WiFi (802.11b/g/n)**: Connects to CAT server for IC-705 integration
-- **USB Serial (Debug)**: Configuration via terminal (115200 baud)
+### Key Capabilities
+- **Amplifier Telemetry:** Polls and displays Band, Forward Power, Temperature, SWR, Active Antenna, Operating Mode, Fault Codes, and Supply Voltage.
+- **Dual Control Modes:**
+  - **CAT Mode:** Automatically switches the KXPA100 band and antenna based on the IC-705's frequency over WiFi/TCP.
+  - **Manual Mode:** Allows local band selection via the M5Stack physical buttons (`BtnA`, `BtnB`, `BtnC`) when CAT is disconnected.
+- **Persistent Configuration:** Stores WiFi and CAT server credentials in ESP32 Non-Volatile Storage (NVS) via `Preferences`, configurable over USB Serial.
+- **Safety Auto Power-Off:** Automatically powers down the M5Stack after 30 seconds of lost KXPA100 communication (with a 5-second warning banner and button-abort capability).
 
 ---
 
-## Main Software Building Blocks
+## 2. Software Architecture
 
-### 1. **KXPA100Controller** (`src/KXPA100Controller.h/cpp`)
-Manages all communication with the Elecraft KXPA100 amplifier via serial connection.
+The firmware uses a **dual-core FreeRTOS architecture** to keep the user interface responsive regardless of serial or network latency.
 
-**Key Methods:**
-- `begin()` - Initialize serial communication
-- `checkConnection()` - Verify amplifier is responding
-- `getBand()` / `setBand(idx)` - Get or change the current band
-- `getPower()`, `getTemperature()`, `getSWR()` - Read amplifier metrics
-- `getAntenna()`, `getMode()`, `getFaultCodes()` - Get status information
-- `getBandIndexByFrequency(freq)` - Convert frequency to band index
-- `getBandName(idx)` - Get friendly band name (e.g., "20m", "40m")
+```text
++-----------------------------------+       +-----------------------------------+
+|         CORE 1: UI Loop           |       |       CORE 0: backendTask         |
+|          (main.cpp:loop)          |       |      (main.cpp:backendTask)       |
++-----------------------------------+       +-----------------------------------+
+| - Polls M5 buttons (BtnA/B/C)     |       | - Runs CatWifiClient::update()    |
+| - Snapshots SharedData (mutex)    | <---> | - Applies manual band requests    |
+| - Renders DisplayUI sprites (SPI) | Mutex | - Polls KXPA100 over Serial2      |
+| - Manages 30s auto power-off      |       | - Queries IC-705 CAT over TCP     |
++-----------------------------------+       | - Commits telemetry to SharedData |
+                                            +-----------------------------------+
+```
 
-**Supported Bands:**
-The firmware supports 11 bands (indices 0-10):
-- Index 0: 160m, Index 1: 80m, Index 2: 60m, Index 3: 40m, Index 4: 30m, Index 5: 20m (default startup), Index 6: 17m, Index 7: 15m, Index 8: 12m, Index 9: 10m, Index 10: 6m
-
-### 2. **CatWifiClient** (`src/CatWifiClient.h`)
-Manages WiFi connectivity and CAT protocol communication with the IC-705 transceiver.
-
-**Key Methods:**
-- `setConfig()` - Set WiFi and server parameters
-- `begin()` - Start WiFi connection with event-driven callbacks
-- `update()` - Non-blocking state machine for socket management
-- `isConnected()` - Check both WiFi and socket connection status
-- `sendCommand(cmd)` - Send a CAT command and receive response
-
-**Features:**
-- Event-driven WiFi management
-- Exponential backoff for connection retries (500ms → 30s max)
-- Non-blocking socket operations
-- Automatic reconnection on disconnection
-
-### 3. **UI System** (`src/ui.h/cpp`)
-Handles all display rendering and status visualization on the M5 Stack LCD.
-
-**Key Functions:**
-- `updateConnectionUI()` - Display WiFi, CAT, and KXPA status indicators
-- `drawLeftSprite()` - Render band, power, temperature, SWR values
-- `drawRightSprite()` - Render antenna, mode, faults, voltage values
-- `showPowerOffWarning()` - Display warning before auto power-off
-
-**Display Layout:**
-- **Line 1 (Top)**: Connection status and menu hints
-- **Lines 2-3 (Left Panel)**: Band name, power output, temperature, SWR
-- **Lines 2-3 (Right Panel)**: Antenna selection, mode, fault codes, voltage
-- **Line 4 (Bottom)**: Menu instructions and status
-
-### 4. **Main Application** (`src/main.cpp`)
-Orchestrates the dual-core architecture, configuration management, and overall control flow.
-
-**Key Responsibilities:**
-- Initializes hardware, WiFi, and serial connections
-- Manages shared state and synchronization
-- Implements button handling and band selection logic
-- Handles configuration mode and parameter storage
-- Implements safety power-off mechanism
+### Inter-Task Synchronization
+- **Mutex (`dataMutex`):** A FreeRTOS mutex protects all reads and writes to the global `SharedData sharedState` struct (`MUTEX_TIMEOUT_MS = 50`).
+- **Lock-Free Rendering:** `loop()` copies `sharedState` into a `static SharedData localState` snapshot inside the mutex, then releases the mutex immediately before performing any SPI display drawing. If a mutex acquisition times out, `localState` retains the last valid snapshot to prevent UI flicker or false offline triggers.
+- **Monotonic Version Counters:** `SharedData` uses `dataVersion` and `connVersion` (`uint32_t`) instead of per-field dirty flags. `loop()` compares these against `lastRenderedDataVersion` and `lastRenderedConnVersion` to trigger redraws only when state changes (or every `DISPLAY_UPDATE_MS = 500` ms).
+- **Fixed-Size Buffers:** All strings in `SharedData` are fixed-size `char[]` arrays (`BAND_NAME_LEN`, `VALUE_LEN`, etc.) to avoid cross-core heap allocation and fragmentation.
 
 ---
 
-## Software Behavior
+## 3. Hardware & Pin Configuration
 
-### Manual Band Switching
-
-When **NOT connected to CAT** (IC-705), you can manually select bands using the physical buttons:
-
-| Button | Action | Effect |
-|--------|--------|--------|
-| **A** | Press or hold | Band UP (increases band index, up to max) |
-| **C** | Press or hold | Band DOWN (decreases band index, down to min) |
-| **B** | Press | Confirm selection and apply band change |
-
-**Workflow:**
-1. Press **A** or **C** to preview band selection (updates display)
-2. Press **B** to confirm and send the band change to KXPA100
-3. The band is applied immediately once the amplifier responds
-
-**Button Repeat:**
-- First repeat after 400ms
-- Subsequent repeats every 150ms (for rapid band selection)
-
-### CAT Operation (Automatic Band Switching)
-
-When **connected to the IC-705 via CAT**, band switching is **automatic**:
-
-1. The backend task periodically sends the CAT command `f\n` to the IC-705
-2. The transceiver responds with the current operating frequency
-3. The firmware calculates which band the frequency belongs to
-4. If the band differs from the current amplifier band, it automatically switches the KXPA100 to match
-
-**Important Notes:**
-- Manual band switching buttons are **disabled** while CAT is connected to prevent conflicts
-- CAT takes priority: if the frequency changes on IC-705, the amplifier automatically follows
-- The system checks CAT every 200ms (backend poll rate)
-
-### Connection Monitoring
-
-The system monitors three connection states:
-
-1. **WiFi Status**
-   - Displays connection strength indicator
-   - Automatically reconnects with exponential backoff
-
-2. **CAT Status**
-   - Monitored by periodic commands to IC-705
-   - Timeout: 10 seconds
-   - Automatic reconnection on loss
-
-3. **KXPA100 Status**
-   - Checked by serial commands to amplifier
-   - Baud rate: 38400, inverted logic
-   - **Critical**: If lost for 30 seconds, device powers off (safety feature)
-
-### Power-Off Safety Feature
-
-To prevent damage, the device automatically powers off if the KXPA100 becomes unreachable:
-
-- **0-25 seconds**: Normal operation
-- **25 seconds**: Warning message displayed on screen
-- **30 seconds**: Device powers off automatically
-- **Abort**: Press any button (A, B, or C) to abort power-off and reset the timer
-
-This prevents uncontrolled amplifier operation if the remote loses connection.
+| Interface | Parameter | Value | Notes |
+| :--- | :--- | :--- | :--- |
+| **KXPA100 UART** | Port | `Serial2` | `HardwareSerial` |
+| | RX Pin | GPIO `16` | M5Stack Core UART2 RX |
+| | TX Pin | GPIO `17` | M5Stack Core UART2 TX |
+| | Baud Rate | `38400` | `SERIAL_8N1` |
+| | Logic Inversion | `true` | Inverted RX/TX for direct KXPA100 interface |
+| **Debug Console** | Port / Baud | `Serial` / `115200` | USB-Serial for logs and Config Mode |
+| **Buttons** | `BtnA` (Left) | `Band -` | Decrement band (Hold `BtnA + BtnC` at boot for Config Mode) |
+| | `BtnB` (Center) | `OK` | Apply selected band |
+| | `BtnC` (Right) | `Band +` | Increment band |
 
 ---
 
-## Initial Configuration with Terminal
+## 4. Module & File Reference
 
-### Entering Configuration Mode
+### 4.1 `main.cpp`
+Orchestrates startup, FreeRTOS task creation, configuration mode, button handling, and power management.
 
-Configuration mode can be entered in two ways:
+#### Key Timing & Control Constants
+| Constant | Value | Purpose |
+| :--- | :--- | :--- |
+| `BACKEND_POLL_MS` | `200 ms` | Interval between KXPA100/CAT polling cycles |
+| `DISPLAY_UPDATE_MS` | `500 ms` | Periodic forced display refresh interval |
+| `CAT_TIMEOUT_MS` | `1000 ms` | Max TCP wait time for a CAT frequency response |
+| `POWEROFF_WARNING_MS` | `25000 ms` | Disconnect duration before showing shutdown warning |
+| `POWEROFF_TIMEOUT_MS` | `30000 ms` | Disconnect duration before calling `M5.Power.powerOff()` |
+| `BTN_REPEAT_DELAY_INITIAL_MS` | `400 ms` | Initial hold delay before button auto-repeat |
+| `BTN_REPEAT_RATE_MS` | `150 ms` | Repeat interval while holding `BtnA` or `BtnC` |
 
-1. **First Boot**: If no configuration is stored, the device automatically enters config mode
-2. **Manual Entry**: Hold **Button A + Button C** at startup (before the main UI appears)
-
-### Configuration Process
-
-Once in configuration mode, you'll see a message on the M5 Stack screen:
-```
-CONFIG MODE
-Entering configuration mode.
-Use the terminal to enter values.
-```
-
-Open a **Serial Terminal** connected to the M5 Stack's USB port at **115200 baud** and enter the following values when prompted:
-
-#### Step 1: WiFi SSID
-```
-> Enter WiFi SSID:
-> MyWiFiNetwork
-```
-Enter the name of your WiFi network.
-
-#### Step 2: WiFi Password
-```
-> Enter WiFi password (leave blank if none):
-> MyWiFiPassword
-```
-Enter the WiFi password. You can leave this blank if your network has no password.
-
-#### Step 3: CAT Server IP Address
-```
-> Enter CAT server IP address:
-> 192.168.1.100
-```
-Enter the IP address of the computer running the CAT server (the machine connected to your IC-705).
-
-#### Step 4: CAT Server Port
-```
-> Enter CAT server port:
-> 19090
-```
-Enter the port number your CAT server is listening on (default: 19090 for many CAT software).
-
-**Port Validation**: The port must be a number between 1 and 65535.
-
-All input during configuration is done via the **Serial Terminal** only.
-
-### Saving Configuration
-
-Once all values are entered, the firmware displays:
-```
-CONFIG SAVED
-Configuration completed.
-Restarting normal operation...
-```
-
-The configuration is automatically saved to the M5 Stack's **non-volatile flash memory** and will persist across power-offs.
-
-### Editing Configuration Later
-
-To edit the configuration after initial setup:
-1. Power cycle the M5 Stack
-2. Immediately hold **Button A + Button C** until "CONFIG MODE" appears
-3. Repeat the configuration steps above
+#### Startup Sequence (`setup()`)
+1. Initializes `M5Unified`, `M5.Power`, `Serial`, and displays `"Booting..."`.
+2. Creates `dataMutex` (halts on failure).
+3. Loads `DeviceConfig` from NVS. Enters interactive serial **Config Mode** if config is invalid or if `BtnA + BtnC` are held during boot.
+4. Initializes `KXPA100Controller`, `CatWifiClient`, and `DisplayUI`.
+5. Waits up to 5 seconds for KXPA100 response. If detected, sets initial band to **20m** (`setBand(5)`) and mode to **Manual** (`^MDM;`).
+6. Spawns `backendTask` pinned to **Core 0** with an 8192-byte stack and priority `1`.
 
 ---
 
-## Hardware Setup
+### 4.2 `KXPA100Controller.h` / `KXPA100Controller.cpp`
+Encapsulates the Elecraft KXPA100 serial protocol, command retries, and response parsing.
 
-### Connections
+#### Supported Commands & Scaling
+All numeric telemetry getters delegate to the private helper `getScaledValue(cmd, prefix, divisor, minVal, maxVal, decimals, emptyFallback)`:
 
-**KXPA100 Serial Connection:**
-- RX (to KXPA100 TX) → GPIO 16
-- TX (to KXPA100 RX) → GPIO 17
-- GND → GND
-- Settings: 38400 baud, inverted logic, 8N1
+| Method | Command | Prefix | Divisor | Valid Range | Format | Empty/Error Return |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `checkConnection()` | `^I;` | `^IKXPA100` | — | Exact match | `bool` | `false` |
+| `getSWR()` | `^SW;` | `^SW` | `10.0` | `1.0` – `99.9` | 1 decimal | `"ERR"` |
+| `getPower()` | `^PF;` | `^PF` | `10.0` | `0.0` – `150.0` | 0 decimals | `"ERR"` |
+| `getTemperature()` | `^TM;` | `^TM` | `10.0` | `-40.0` – `100.0` | 0 decimals | `"ERR"` |
+| `getVoltage()` | `^SV;` | `^SV` | `1000.0` | `0.0` – `20.0` | 1 decimal | `"ERR"` |
+| `getAntenna()` | `^AN;` | `^AN` | — | Normalized to `ANT1`/`ANT2` | `String` | `"?"` |
+| `getMode()` | `^MD;` | `^MDB/M/A` | — | `Bypass`/`Manual`/`Automatic` | `String` | `"Unknown"` |
+| `getFaultCodes()` | `^FL;` | `^FL` | — | Empty payload → `"OK"` | `String` | `"?"` |
+| `getBand()` | `^BN;` | `^BN` | — | `0` – `10` | `int` | `-1` |
 
-**WiFi:**
-- Built-in to ESP32 (uses internal antenna by default)
+#### Band & Antenna Table (`_bandTable`)
+| Index | Band | Frequency Range (Hz) | Band Cmd | Antenna Cmd |
+| :--- | :--- | :--- | :--- | :--- |
+| `0` | 160m | 1,800,000 – 2,000,000 | `^BN00;` | `^AN1;` |
+| `1` | 80m | 3,500,000 – 3,800,000 | `^BN01;` | `^AN1;` |
+| `2` | 60m | 5,351,500 – 5,366,500 | `^BN02;` | `^AN1;` |
+| `3` | 40m | 7,000,000 – 7,200,000 | `^BN03;` | `^AN1;` |
+| `4` | 30m | 10,100,000 – 10,150,000 | `^BN04;` | `^AN1;` |
+| `5` | 20m | 14,000,000 – 14,350,000 | `^BN05;` | `^AN1;` |
+| `6` | 17m | 18,068,000 – 18,168,000 | `^BN06;` | `^AN1;` |
+| `7` | 15m | 21,000,000 – 21,450,000 | `^BN07;` | `^AN1;` |
+| `8` | 12m | 24,890,000 – 24,990,000 | `^BN08;` | `^AN1;` |
+| `9` | 10m | 28,000,000 – 29,700,000 | `^BN09;` | `^AN1;` |
+| `10` | 6m | 50,000,000 – 52,000,000 | `^BN10;` | `^AN2;` |
 
-**USB Serial (Configuration & Debugging):**
-- USB-C to your computer
-- Default: 115200 baud
-
-### Display
-
-- M5 Stack's built-in 2-inch TFT LCD (320×240 resolution)
-- Optimized for viewing distance of ~1 meter
-
----
-
-## Troubleshooting
-
-### KXPA100 Not Detected
-- Check serial connections (RX/TX, GND)
-- Verify baud rate on amplifier: should be 38400
-- Check if KXPA100 is powered on
-- Look at debug output on serial monitor (115200 baud)
-
-### WiFi Won't Connect
-- Verify SSID and password are correct
-- Check if WiFi network is within range
-- Try reconfiguring with correct credentials (hold A+C at startup)
-
-### CAT Commands Not Working
-- Verify CAT server IP and port are correct
-- Ensure IC-705 is connected to the CAT server
-- Check that CAT server software is running
-- Verify network connectivity between M5 Stack and CAT server
-
-### Auto Power-Off Triggered
-- Check KXPA100 power and serial connection
-- If connection is flaky, press any button to abort shutdown and investigate
-- Power on KXPA100 if it was turned off
+- **`setBand(int idx)`:** Sends `bandCmd` and `antennaCmd` separated by `DELAY_COMM_MS` (20 ms), then verifies with `getBand()`. Retries up to `MAX_RETRIES = 3` times with a 50 ms delay between attempts.
 
 ---
 
-## Author
+### 4.3 `CatWifiClient.h`
+Manages WiFi station connectivity and the TCP client connection to the IC-705 CAT server (e.g., `rigctld` / wfview / custom CAT bridge responding to `"f\n"` with frequency in Hz).
 
-**René Mederlet (HB9HGW)**  
-Date: 15.08.2025
+#### State Machine & Thread Safety
+- `_socketState` is a `std::atomic<SocketState>` (`DISCONNECTED`, `READY_TO_CONNECT`, `CONNECTED`) because `WiFi.onEvent` callbacks execute in the ESP32 system event task while `update()` runs on Core 0 (`backendTask`).
+- **WiFi Reconnection:** Uses `WiFi.setAutoReconnect(true)` rather than calling `WiFi.begin()` inside the disconnect callback.
+- **TCP Reconnection Backoff:** Uses exponential backoff starting at `INITIAL_BACKOFF_MS = 500` ms (`500ms, 1s, 2s, 4s, 8s, 16s`) capped at `MAX_BACKOFF_MS = 30000` ms.
+- **Command Framing (`sendCommand`):** Flushes stale RX bytes, sets `_socket.setTimeout(_timeout)`, sends the command, and reads until `'\n'` via `_socket.readStringUntil('\n')` to handle fragmented TCP packets reliably.
 
 ---
 
-## License
+### 4.4 `ui.h` / `ui.cpp`
+Encapsulates all M5Stack LCD rendering inside the `DisplayUI` class using 8-bit `M5Canvas` sprites to eliminate flicker.
 
-See the LICENSE file in this repository.
+#### Screen Layout (320 × 240 px)
+| Sprite | Dimensions | Position (x, y) | Content |
+| :--- | :--- | :--- | :--- |
+| `_img0` | 320 × 30 | `(0, 0)` | Top status bar (Red = KXPA Offline, Blue = KXPA OK, Green = CAT OK) |
+| `_img1` | 160 × 180 | `(0, 30)` | Left telemetry: Band (red when manually editing), Power, Temp, SWR |
+| `_img1a` | 160 × 180 | `(160, 30)` | Right telemetry: Antenna (`ANT1`/`ANT2`), Mode, Faults, Supply Voltage |
+| `_img2` | 320 × 30 | `(0, 211)` | Bottom bar: `Band - \| OK \| Band +` (Manual mode) or solid green (CAT mode) |
+
+---
+
+### 4.5 `network_config.h`
+Defines `struct DeviceConfig` (`ssid`, `password`, `serverIP`, `port`) and `valid()`, which requires non-empty `ssid`, non-empty `serverIP`, and `port > 0`.
+
+Stored in ESP32 NVS under namespace `"config"` with keys: `"ssid"`, `"password"`, `"server"`, `"port"`, `"configured"`.
+
+---
+
+## 5. Maintenance & Modification Guide
+
+### Adding or Modifying Bands
+1. Update `KXPA100Controller::_bandTable` in `KXPA100Controller.cpp`.
+2. Update `MAX_POS` in `main.cpp` to match `(_bandCount - 1)`.
+3. Verify the startup default band index in `setup()` (`kxpa.setBand(5)` = 20m).
+
+### Changing Antenna Assignments
+Edit the `antennaCmd` column (`"^AN1;"` or `"^AN2;"`) for the desired band in `KXPA100Controller::_bandTable`.
+
+### Adjusting CAT Polling or Timeouts
+- `CAT_TIMEOUT_MS` in `main.cpp` (default `1000` ms): Keep this well below `POWEROFF_WARNING_MS` (25 s). Because `sendCommand()` blocks `backendTask`, a high timeout will delay KXPA100 polling if the CAT server hangs.
+- `BACKEND_POLL_MS` in `main.cpp` (default `200` ms): Controls both KXPA100 telemetry refresh rate and CAT frequency tracking responsiveness.
+
+### Compiler & Framework Notes (ESP32 Arduino Core 3.x)
+- `String(float, unsigned int)` requires the decimal-places argument to be `unsigned int` (not `uint8_t`) to avoid overload ambiguity with `String(int, unsigned char base)`. This is already enforced in `KXPA100Controller::getScaledValue()`.
+- All `millis()` timers use unsigned subtraction (`now - lastTime >= interval`) to remain safe across the 49.7-day 32-bit rollover.
+
+---
+
+## 6. Troubleshooting Guide
+
+| Symptom | Likely Cause | Diagnostic / Resolution |
+| :--- | :--- | :--- |
+| **`KXPA OFFLINE` on top bar** | Serial2 wiring, baud mismatch, or amplifier powered off | Check GPIO 16/17, verify `INVERTED = true` and `38400` baud, inspect USB Serial (`115200`) for `"KXPA100 connection check failed"`. |
+| **Telemetry displays `ERR`** | Serial timeout, corrupted frame, or out-of-range reading | Check USB Serial logs for `"Invalid response prefix"`, `"Unable to parse"`, or `"Out-of-range value"`. |
+| **CAT never connects (`WIFI OK` only)** | Wrong CAT server IP/port, firewall, or server not running | Boot while holding `BtnA + BtnC` to re-enter Config Mode over USB Serial. Verify server responds to `"f\n"` with frequency in Hz. |
+| **Manual buttons do not respond** | CAT mode is active | Manual band buttons are intentionally locked while `catConnected == true`. Disconnect CAT server to use manual controls. |
+| **Device powers off after 30s** | KXPA100 unreachable for >30 seconds | Expected safety behavior. Press any button during the 25s–30s warning banner to abort shutdown and reset the timer. |
+| **Stuck in Config Mode on boot** | NVS empty/corrupted or `BtnA`/`BtnC` stuck | Connect USB Serial at `115200` baud and complete the interactive prompts to save valid configuration. |
