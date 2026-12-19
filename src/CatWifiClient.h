@@ -35,6 +35,11 @@ public:
     // Event Callback - NON-BLOCKING
     WiFi.onEvent([this](arduino_event_id_t event, arduino_event_info_t info) {
       switch (event) {
+        
+        // This two lines are to avoide compiler warnings
+        default:
+          break;
+
         case ARDUINO_EVENT_WIFI_STA_GOT_IP:
           Serial.print("WiFi connected, IP: ");
           Serial.println(WiFi.localIP());
@@ -155,7 +160,7 @@ private:
   uint8_t _retryCount;
   
   void _attemptSocketConnect() {
-    Serial.println("Attempting CAT-Server connection...");
+    Serial.printf("Attempting CAT-Server connection: %s :%d\n", _serverIP.c_str(), _port);
     _socket.connect(_serverIP.c_str(), _port);
     _socketState = CONNECTING;
     _lastConnectAttempt = millis();

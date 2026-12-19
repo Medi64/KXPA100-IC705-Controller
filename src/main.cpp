@@ -224,9 +224,11 @@ void setup() {
   
   if (kxpa.checkConnection()) {
     Serial.println("KXPA100 connected");
-    // Initial Settings
-    kxpa.setBand(5);  // Start at 20m
-    kxpa.setMode("^MDA;");  // Automatic mode
+    // Initial settings for band and Mode
+    // Start at 20m
+    kxpa.setBand(5);
+    // Manual mode
+    kxpa.setMode("^MDM;");
   } else {
     Serial.println("KXPA100 not detected - will retry");
   }
