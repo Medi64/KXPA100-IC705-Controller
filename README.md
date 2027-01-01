@@ -5,6 +5,8 @@
 **Target Hardware:** M5Stack Core (ESP32)  
 **Framework:** Arduino-ESP32 (Core 3.x) / FreeRTOS / M5Unified  
 
+!(Pictures/IMG_2049.jpeg)
+
 ---
 
 ## 1. System Overview
