@@ -1,7 +1,6 @@
-# KXPA100 Remote Control — Software Maintenance Documentation
+# KXPA100 Control
 
-**Project:** KXPA100 Remote Control via IC-705 & M5Stack  
-**Author:** René Mederlet (HB9HGW)  
+**Author:** René HB9HGW  
 **Target Hardware:** M5Stack Core (ESP32)  
 **Framework:** Arduino-ESP32 (Core 3.x) / FreeRTOS / M5Unified  
 
@@ -17,7 +16,9 @@
 
 ## 1. System Overview
 
-This firmware turns an M5Stack Core into a compact remote control and telemetry unit for an **Elecraft KXPA100** amplifier, with optional wireless **CAT (Computer Aided Transceiver)** frequency tracking for an **ICOM IC-705** transceiver.
+This firmware turns an M5Stack Core into a compact control and telemetry unit for an **Elecraft KXPA100** amplifier, with optional wireless **CAT (Computer Aided Transceiver)** frequency tracking for an **ICOM IC-705** transceiver.
+
+![System Overview](Pictures/system-diagram.svg)
 
 ### Key Capabilities
 - **Amplifier Telemetry:** Polls and displays Band, Forward Power, Temperature, SWR, Active Antenna, Operating Mode, Fault Codes, and Supply Voltage.
